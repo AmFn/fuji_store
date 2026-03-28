@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fuji Store - 高性能版</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: '#0078d4',
+            secondary: '#2c3e50',
+            accent: '#00a4ef',
+            neutral: '#f5f7fa',
+            'neutral-dark': '#e4e7ed',
+          },
+          fontFamily: {
+            sans: ['Microsoft YaHei', 'Segoe UI', 'sans-serif'],
+          },
+        },
+      }
+    }
+  </script>
+  <style>
+    /* 高性能滚动容器 */
+    .virtual-scroll-container {
+      overflow-y: auto;
+      overflow-x: hidden;
+      will-change: transform;
+      -webkit-overflow-scrolling: touch;
+    }
+    
+    /* 照片卡片 */
+    .photo-card {
+      position: absolute;
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+      cursor: pointer;
+    }
+    
+    .photo-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 25px rgba(0,0,0,0.15);
+      z-index: 10;
+    }
+    
+    .photo-card img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      background-color: #f0f0f0;
+      transition: opacity 0.3s ease;
+    }
+    
+    .photo-card img.loaded {
+      opacity: 1;
+    }
+    
+    .photo-card img:not(.loaded) {
+      opacity: 0;
+    }
+    
+    /* 选中状态 */
+    .photo-card.selected {
+      ring: 2px solid #0078d4;
+      ring-offset: 2px;
+    }
+    
+    /* 骨架屏 */
+    .skeleton {
+      background: linear-gradient(90deg, #f0f0f0 25%, #e0e0e0 50%, #f0f0f0 75%);
+      background-size: 200% 100%;
+      animation: skeleton-loading 1.5s infinite;
+    }
+    
+    @keyframes skeleton-loading {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+    
+    /* 自定义滚动条 */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    
+    ::-webkit-scrollbar-thumb {
+      background: #ccc;
+      border-radius: 4px;
+    }
+    
+    ::-webkit-scrollbar-thumb:hover {
+      background: #999;
+    }
+    
+    /* 性能监控面板 */
+    .perf-panel {
+      position: fixed;
+      bottom: 80px;
+      right: 20px;
+      background: rgba(0,0,0,0.8);
+      color: #0f0;
+      padding: 10px;
+      border-radius: 8px;
+      font-family: monospace;
+      font-size: 12px;
+      z-index: 9999;
+      min-width: 200px;
+    }
+    
+    /* 拖拽区域 */
+    .drag-region {
+      -webkit-app-region: drag;
+    }
+    
+    .no-drag {
+      -webkit-app-region: no-drag;
+    }
+    
+    /* 加载动画 */
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+    
+    .loading-spinner {
+      animation: spin 1s linear infinite;
+    }
+  </style>
+</head>
+<body class="bg-neutral text-gray-800 h-screen overflow-hidden">
+  <!-- 标题栏 -->
+  <div class="drag-region h-10 bg-white border-b border-gray-200 flex items-center justify-between px-4 select-none">
+    <div class="flex items-center space-x-2">
+      <i class="fa fa-camera text-primary"></i>
+      <span class="text-gray-800 text-sm font-medium">Fuji Store - 高性能版</span>
+    </div>
+    <div class="flex items-center space-x-2 no-drag">
+      <button onclick="togglePerfPanel()" class="w-8 h-8 flex items-center justify-center text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded transition-colors" title="性能监控">
+        <i class="fa fa-tachometer text-xs"></i>
+      </button>
+      <button onclick="window.electronAPI.windowControl('minimize')" class="w-8 h-8 flex items-center justify-center text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded transition-colors">
+        <i class="fa fa-minus text-xs"></i>
+      </button>
+      <button onclick="window.electronAPI.windowControl('maximize')" class="w-8 h-8 flex items-center justify-center text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded transition-colors">
+        <i class="fa fa-square-o text-xs"></i>
+      </button>
+      <button onclick="window.electronAPI.windowControl('close')" class="w-8 h-8 flex items-center justify-center text-gray-500 hover:text-red-600 hover:bg-red-50 rounded transition-colors">
+        <i class="fa fa-times text-xs"></i>
+      </button>
+    </div>
+  </div>
+
+  <div class="flex h-[calc(100vh-40px)]">
+    <!-- 左侧边栏 -->
+    <aside class="w-64 bg-white border-r border-gray-200 flex flex-col">
+      <!-- 导航菜单 -->
+      <nav class="p-4 space-y-1">
+        <button onclick="switchView('photos')" id="nav-photos" class="w-full flex items-center space-x-3 px-3 py-2 rounded-lg bg-blue-50 text-primary font-medium transition-colors">
+          <i class="fa fa-images w-5 text-center"></i>
+          <span>全部照片</span>
+        </button>
+        <button onclick="switchView('recipes')" id="nav-recipes" class="w-full flex items-center space-x-3 px-3 py-2 rounded-lg hover:bg-gray-100 text-gray-700 transition-colors">
+          <i class="fa fa-flask w-5 text-center"></i>
+          <span>配方</span>
+        </button>
+      </nav>
+
+      <div class="mx-4 border-t border-gray-200"></div>
+
+      <!-- 目录管理 -->
+      <div class="flex-1 overflow-y-auto p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-xs font-semibold text-gray-500 uppercase tracking-wider">目录</h3>
+          <button onclick="addDirectory()" class="text-primary hover:bg-primary hover:text-white p-1 rounded transition-colors" title="添加目录">
+            <i class="fa fa-plus text-xs"></i>
+          </button>
+        </div>
+        <div id="directory-tree" class="space-y-1">
+          <!-- 目录列表将在这里动态生成 -->
+        </div>
+      </div>
+
+      <!-- 底部统计 -->
+      <div class="p-4 border-t border-gray-200 bg-gray-50">
+        <div class="grid grid-cols-2 gap-2 text-xs text-gray-600 mb-3">
+          <div class="text-center">
+            <div id="stat-total" class="font-bold text-lg text-primary">0</div>
+            <div>照片</div>
+          </div>
+          <div class="text-center">
+            <div id="stat-loaded" class="font-bold text-lg text-primary">0</div>
+            <div>已加载</div>
+          </div>
+        </div>
+        <button onclick="showSettingsModal()" class="w-full flex items-center justify-center space-x-2 px-3 py-2 rounded-lg border border-gray-300 hover:bg-gray-100 text-gray-700 transition-colors text-sm">
+          <i class="fa fa-cog"></i>
+          <span>设置</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- 主内容区 -->
+    <main class="flex-1 flex flex-col bg-neutral overflow-hidden">
+      <!-- 工具栏 -->
+      <div class="bg-white border-b border-gray-200 px-6 py-3 flex items-center justify-between">
+        <div class="flex items-center space-x-4">
+          <div class="relative">
+            <i class="fa fa-search absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400"></i>
+            <input type="text" id="search-input" placeholder="搜索照片..." 
+              class="pl-10 pr-4 py-2 w-64 border border-gray-300 rounded-lg focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-sm"
+              onkeyup="handleSearch(event)">
+          </div>
+        </div>
+
+        <div class="flex items-center space-x-3">
+          <select id="filter-file-type" onchange="applyFilters()" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary">
+            <option value="all">所有文件</option>
+            <option value="jpg" selected>仅 JPG</option>
+            <option value="raf">仅 RAF</option>
+          </select>
+          <select id="sort-by" onchange="applySort()" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary">
+            <option value="date-desc">日期 (新→旧)</option>
+            <option value="date-asc">日期 (旧→新)</option>
+            <option value="name">名称</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- 虚拟滚动容器 -->
+      <div id="virtual-scroll-container" class="virtual-scroll-container flex-1 relative">
+        <div id="virtual-scroll-content" class="relative w-full">
+          <!-- 照片卡片将在这里动态生成 -->
+        </div>
+      </div>
+
+      <!-- 底部状态栏 -->
+      <div class="bg-white border-t border-gray-200 px-6 py-2 flex items-center justify-between text-sm text-gray-600">
+        <div class="flex items-center space-x-4">
+          <span id="status-text">就绪</span>
+          <span id="scroll-info"></span>
+        </div>
+        <div class="flex items-center space-x-4">
+          <span id="perf-info"></span>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- 性能监控面板 -->
+  <div id="perf-panel" class="perf-panel hidden">
+    <div class="font-bold mb-2">性能监控</div>
+    <div>FPS: <span id="fps">0</span></div>
+    <div>内存: <span id="memory">0</span> MB</div>
+    <div>可见项: <span id="visible-items">0</span></div>
+    <div>缓存命中: <span id="cache-hit">0</span>%</div>
+    <div>加载队列: <span id="load-queue">0</span></div>
+  </div>
+
+  <!-- 照片详情弹窗 -->
+  <div id="photo-modal" class="hidden fixed inset-0 bg-black bg-opacity-90 flex items-center justify-center z-50">
+    <button onclick="closePhotoModal()" class="absolute top-4 right-4 text-white text-2xl hover:text-gray-300 z-10">
+      <i class="fa fa-times"></i>
+    </button>
+    <div class="flex max-w-6xl max-h-[90vh]">
+      <div class="flex-1 flex items-center justify-center">
+        <img id="modal-image" src="" alt="" class="max-w-full max-h-[85vh] object-contain">
+      </div>
+      <div class="w-80 bg-white p-6 overflow-y-auto">
+        <h3 id="modal-filename" class="text-lg font-semibold mb-4 break-all"></h3>
+        <div id="modal-metadata" class="space-y-3 text-sm"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ==================== 高性能渲染核心 ====================
+    
+    // 配置
+    const CONFIG = {
+      itemWidth: 200,
+      itemHeight: 200,
+      gap: 16,
+      bufferSize: 3,
+      preloadRange: 10,
+      imageConcurrency: 6
+    };
+
+    // 状态
+    let photos = [];
+    let totalCount = 0;
+    let visibleItems = new Map();
+    let itemPool = [];
+    let scrollTop = 0;
+    let containerHeight = 0;
+    let containerWidth = 0;
+    let columns = 1;
+    let isLoading = false;
+    let currentPage = 1;
+    let hasMore = true;
+    let loadedPages = new Set();
+
+    // 图片加载器
+    const imageLoader = {
+      queue: [],
+      loading: new Set(),
+      cache: new Set(),
+      observer: null,
+      
+      init() {
+        this.observer = new IntersectionObserver(
+          (entries) => this.handleIntersection(entries),
+          { rootMargin: '200px', threshold: 0 }
+        );
+      },
+      
+      observe(img, src) {
+        if (!img) return;
+        img.dataset.src = src;
+        this.observer.observe(img);
+      },
+      
+      handleIntersection(entries) {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) {
+            const img = entry.target;
+            const src = img.dataset.src;
+            if (src) {
+              this.load(img, src);
+              this.observer.unobserve(img);
+            }
+          }
+        });
+      },
+      
+      load(img, src) {
+        if (this.cache.has(src)) {
+          img.src = src;
+          img.classList.add('loaded');
+          return;
+        }
+        
+        if (this.loading.has(src)) {
+          this.queue.push({ img, src });
+          return;
+        }
+        
+        if (this.loading.size >= CONFIG.imageConcurrency) {
+          this.queue.push({ img, src, priority: 0 });
+          return;
+        }
+        
+        this.doLoad(img, src);
+      },
+      
+      doLoad(img, src) {
+        this.loading.add(src);
+        const image = new Image();
+        
+        image.onload = () => {
+          this.loading.delete(src);
+          this.cache.add(src);
+          img.src = src;
+          img.classList.add('loaded');
+          this.processQueue();
+        };
+        
+        image.onerror = () => {
+          this.loading.delete(src);
+          this.processQueue();
+        };
+        
+        image.src = src;
+      },
+      
+      processQueue() {
+        while (this.loading.size < CONFIG.imageConcurrency && this.queue.length > 0) {
+          const item = this.queue.shift();
+          if (item && item.img) {
+            this.doLoad(item.img, item.src);
+          }
+        }
+      }
+    };
+
+    // 虚拟滚动
+    const virtualScroller = {
+      container: null,
+      content: null,
+      rafId: null,
+      
+      init() {
+        this.container = document.getElementById('virtual-scroll-container');
+        this.content = document.getElementById('virtual-scroll-content');
+        
+        this.container.addEventListener('scroll', this.handleScroll.bind(this), { passive: true });
+        window.addEventListener('resize', this.handleResize.bind(this), { passive: true });
+        
+        this.updateDimensions();
+        imageLoader.init();
+      },
+      
+      updateDimensions() {
+        const rect = this.container.getBoundingClientRect();
+        containerHeight = rect.height;
+        containerWidth = rect.width;
+        columns = Math.max(1, Math.floor((containerWidth + CONFIG.gap) / (CONFIG.itemWidth + CONFIG.gap)));
+        this.updateLayout();
+      },
+      
+      handleScroll() {
+        if (this.rafId) {
+          cancelAnimationFrame(this.rafId);
+        }
+        
+        this.rafId = requestAnimationFrame(() => {
+          scrollTop = this.container.scrollTop;
+          this.updateVisibleItems();
+          this.loadMoreIfNeeded();
+        });
+      },
+      
+      handleResize() {
+        clearTimeout(this.resizeTimeout);
+        this.resizeTimeout = setTimeout(() => {
+          this.updateDimensions();
+        }, 100);
+      },
+      
+      updateLayout() {
+        if (totalCount === 0) {
+          this.content.style.height = '0px';
+          return;
+        }
+        
+        const rows = Math.ceil(totalCount / columns);
+        const totalHeight = rows * (CONFIG.itemHeight + CONFIG.gap) - CONFIG.gap;
+        this.content.style.height = `${totalHeight}px`;
+        this.updateVisibleItems();
+      },
+      
+      updateVisibleItems() {
+        if (totalCount === 0) return;
+        
+        const startRow = Math.max(0, Math.floor(scrollTop / (CONFIG.itemHeight + CONFIG.gap)) - CONFIG.bufferSize);
+        const visibleRows = Math.ceil(containerHeight / (CONFIG.itemHeight + CONFIG.gap));
+        const endRow = Math.min(
+          Math.ceil(totalCount / columns),
+          startRow + visibleRows + CONFIG.bufferSize * 2
+        );
+        
+        const startIndex = startRow * columns;
+        const endIndex = Math.min(totalCount, endRow * columns);
+        
+        // 获取新的可见项集合
+        const newVisibleItems = new Set();
+        for (let i = startIndex; i < endIndex; i++) {
+          newVisibleItems.add(i);
+        }
+        
+        // 移除不再可见的项
+        for (const [index, element] of visibleItems) {
+          if (!newVisibleItems.has(index)) {
+            this.recycleElement(element);
+            visibleItems.delete(index);
+          }
+        }
+        
+        // 添加新可见的项
+        for (let i = startIndex; i < endIndex; i++) {
+          if (!visibleItems.has(i)) {
+            const element = this.getElement();
+            const photo = photos[i];
+            const row = Math.floor(i / columns);
+            const col = i % columns;
+            
+            element.style.position = 'absolute';
+            element.style.top = `${row * (CONFIG.itemHeight + CONFIG.gap)}px`;
+            element.style.left = `${col * (CONFIG.itemWidth + CONFIG.gap)}px`;
+            element.style.width = `${CONFIG.itemWidth}px`;
+            element.style.height = `${CONFIG.itemHeight}px`;
+            element.dataset.index = i;
+            
+            this.renderItem(element, photo, i);
+            this.content.appendChild(element);
+            visibleItems.set(i, element);
+          }
+        }
+        
+        // 更新性能信息
+        updatePerfInfo();
+      },
+      
+      renderItem(element, photo, index) {
+        if (!photo) {
+          element.innerHTML = '<div class="skeleton w-full h-full rounded-lg"></div>';
+          return;
+        }
+        
+        const thumbnailPath = photo.thumbnail_path || photo.file_path;
+        const isRaf = photo.file_type?.toLowerCase().includes('raf') || 
+                      photo.file_path?.toLowerCase().endsWith('.raf');
+        
+        element.innerHTML = `
+          <div class="photo-card w-full h-full bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden"
+               onclick="openPhotoModal(${photo.id})">
+            <div class="relative w-full h-full">
+              <img data-src="file://${thumbnailPath}" 
+                   class="w-full h-full object-cover"
+                   alt="${photo.file_name}"
+                   onerror="this.src='https://via.placeholder.com/200x200?text=No+Preview'">
+              ${isRaf ? '<div class="absolute top-2 right-2 bg-blue-500 text-white text-xs px-2 py-1 rounded">RAF</div>' : ''}
+              ${photo.is_favorite ? '<div class="absolute top-2 left-2 text-red-500"><i class="fa fa-heart"></i></div>' : ''}
+            </div>
+            <div class="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/60 to-transparent p-2">
+              <p class="text-white text-xs truncate">${photo.file_name}</p>
+            </div>
+          </div>
+        `;
+        
+        const img = element.querySelector('img');
+        imageLoader.observe(img, img.dataset.src);
+      },
+      
+      getElement() {
+        if (itemPool.length > 0) {
+          return itemPool.pop();
+        }
+        return document.createElement('div');
+      },
+      
+      recycleElement(element) {
+        element.innerHTML = '';
+        itemPool.push(element);
+      },
+      
+      loadMoreIfNeeded() {
+        const scrollBottom = scrollTop + containerHeight;
+        const contentHeight = parseFloat(this.content.style.height) || 0;
+        
+        if (scrollBottom > contentHeight - 500 && hasMore && !isLoading) {
+          loadMorePhotos();
+        }
+      },
+      
+      scrollToIndex(index) {
+        const row = Math.floor(index / columns);
+        this.container.scrollTop = row * (CONFIG.itemHeight + CONFIG.gap);
+      },
+      
+      destroy() {
+        if (this.rafId) {
+          cancelAnimationFrame(this.rafId);
+        }
+        visibleItems.forEach(el => this.recycleElement(el));
+        visibleItems.clear();
+      }
+    };
+
+    // 加载照片
+    async function loadMorePhotos() {
+      if (isLoading || !hasMore) return;
+      
+      isLoading = true;
+      updateStatus('加载中...');
+      
+      try {
+        const result = await window.electronAPI.getAllPhotos({
+          limit: 50,
+          offset: (currentPage - 1) * 50,
+          fileType: document.getElementById('filter-file-type').value
+        });
+        
+        if (result.photos.length === 0) {
+          hasMore = false;
+        } else {
+          const startIndex = (currentPage - 1) * 50;
+          result.photos.forEach((photo, index) => {
+            photos[startIndex + index] = photo;
+          });
+          
+          totalCount = result.total;
+          currentPage++;
+          loadedPages.add(currentPage);
+          
+          virtualScroller.updateLayout();
+          updateStats();
+        }
+      } catch (error) {
+        console.error('Failed to load photos:', error);
+      } finally {
+        isLoading = false;
+        updateStatus('就绪');
+      }
+    }
+
+    // 初始化
+    async function init() {
+      virtualScroller.init();
+      await loadMorePhotos();
+      startPerfMonitor();
+    }
+
+    // 更新统计
+    function updateStats() {
+      document.getElementById('stat-total').textContent = totalCount;
+      document.getElementById('stat-loaded').textContent = photos.filter(p => p).length;
+    }
+
+    // 更新状态
+    function updateStatus(text) {
+      document.getElementById('status-text').textContent = text;
+    }
+
+    // 性能监控
+    let perfStats = {
+      fps: 0,
+      frameCount: 0,
+      lastTime: performance.now(),
+      cacheHits: 0,
+      cacheMisses: 0
+    };
+
+    function startPerfMonitor() {
+      function updateFPS() {
+        perfStats.frameCount++;
+        const now = performance.now();
+        
+        if (now - perfStats.lastTime >= 1000) {
+          perfStats.fps = perfStats.frameCount;
+          perfStats.frameCount = 0;
+          perfStats.lastTime = now;
+          
+          // 更新显示
+          document.getElementById('fps').textContent = perfStats.fps;
+          document.getElementById('visible-items').textContent = visibleItems.size;
+          document.getElementById('load-queue').textContent = imageLoader.queue.length;
+          
+          // 内存使用
+          if (performance.memory) {
+            const usedMB = Math.round(performance.memory.usedJSHeapSize / 1048576);
+            document.getElementById('memory').textContent = usedMB;
+          }
+          
+          // 缓存命中率
+          const total = perfStats.cacheHits + perfStats.cacheMisses;
+          if (total > 0) {
+            const hitRate = Math.round((perfStats.cacheHits / total) * 100);
+            document.getElementById('cache-hit').textContent = hitRate;
+          }
+        }
+        
+        requestAnimationFrame(updateFPS);
+      }
+      
+      requestAnimationFrame(updateFPS);
+    }
+
+    function updatePerfInfo() {
+      const info = `显示 ${visibleItems.size} / ${totalCount} | 滚动 ${Math.round(scrollTop)}px`;
+      document.getElementById('scroll-info').textContent = info;
+    }
+
+    function togglePerfPanel() {
+      document.getElementById('perf-panel').classList.toggle('hidden');
+    }
+
+    // 照片详情
+    function openPhotoModal(photoId) {
+      const photo = photos.find(p => p && p.id === photoId);
+      if (!photo) return;
+      
+      document.getElementById('modal-image').src = `file://${photo.file_path}`;
+      document.getElementById('modal-filename').textContent = photo.file_name;
+      
+      const metadataHtml = `
+            <div class="grid grid-cols-2 gap-2">
+          ${photo.camera_model ? `<div><span class="text-gray-500">相机:</span> ${photo.camera_model}</div>` : ''}
+          ${photo.lens_model ? `<div><span class="text-gray-500">镜头:</span> ${photo.lens_model}</div>` : ''}
+          ${photo.film_mode ? `<div><span class="text-gray-500">胶片模拟:</span> ${photo.film_mode}</div>` : ''}
+          ${photo.date_time ? `<div><span class="text-gray-500">时间:</span> ${new Date(photo.date_time).toLocaleString()}</div>` : ''}
+          ${photo.iso ? `<div><span class="text-gray-500">ISO:</span> ${photo.iso}</div>` : ''}
+          ${photo.f_number ? `<div><span class="text-gray-500">光圈:</span> ${photo.f_number}</div>` : ''}
+          ${photo.exposure_time ? `<div><span class="text-gray-500">快门:</span> ${photo.exposure_time}</div>` : ''}
+          ${photo.focal_length ? `<div><span class="text-gray-500">焦距:</span> ${photo.focal_length}</div>` : ''}
+        </div>
+      `;
+      
+      document.getElementById('modal-metadata').innerHTML = metadataHtml;
+      document.getElementById('photo-modal').classList.remove('hidden');
+    }
+
+    function closePhotoModal() {
+      document.getElementById('photo-modal').classList.add('hidden');
+    }
+
+    // 视图切换
+    function switchView(view) {
+      document.querySelectorAll('nav button').forEach(btn => {
+        btn.classList.remove('bg-blue-50', 'text-primary', 'font-medium');
+        btn.classList.add('hover:bg-gray-100', 'text-gray-700');
+      });
+      document.getElementById(`nav-${view}`).classList.add('bg-blue-50', 'text-primary', 'font-medium');
+      document.getElementById(`nav-${view}`).classList.remove('hover:bg-gray-100', 'text-gray-700');
+    }
+
+    // 搜索
+    function handleSearch(event) {
+      if (event.key === 'Enter') {
+        // 实现搜索逻辑
+      }
+    }
+
+    // 过滤器
+    function applyFilters() {
+      photos = [];
+      totalCount = 0;
+      currentPage = 1;
+      hasMore = true;
+      loadedPages.clear();
+      virtualScroller.updateLayout();
+      loadMorePhotos();
+    }
+
+    // 排序
+    function applySort() {
+      applyFilters();
+    }
+
+    // 添加目录
+    function addDirectory() {
+      // 实现添加目录逻辑
+    }
+
+    // 设置
+    function showSettingsModal() {
+      // 实现设置逻辑
+    }
+
+    // 启动
+    document.addEventListener('DOMContentLoaded', init);
+  </script>
+</body>
+</html>

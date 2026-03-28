@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+
+# Cache and data directories
+cache/
+data/
+photos/
+
+# Database files
+*.db
+*.db-journal
+
+# OS files
+Thumbs.db
+.DS_Store
+
+# IDE
+.vscode/
+.idea/
+
+# Logs
+*.log
+npm-debug.log*

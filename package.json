@@ -1,0 +1,52 @@
+{
+  "name": "fuji-store-electron",
+  "version": "1.0.0",
+  "description": "Electron application for managing Fujifilm camera photos",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder",
+    "dev": "electron ."
+  },
+  "keywords": [
+    "electron",
+    "fuji",
+    "camera",
+    "photo",
+    "manager"
+  ],
+  "author": "Your Name",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^29.0.0",
+    "electron-builder": "^24.0.0"
+  },
+  "dependencies": {
+    "electron": "^29.0.0",
+    "exifr": "^7.0.0",
+    "exiftool-vendored": "^35.15.1",
+    "fs-extra": "^11.0.0",
+    "glob": "^7.2.3",
+    "sharp": "^0.34.5",
+    "sqlite3": "^6.0.1"
+  },
+  "build": {
+    "appId": "com.fujistore.app",
+    "productName": "Fuji Store",
+    "mac": {
+      "category": "public.app-category.utilities"
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ]
+    }
+  }
+}

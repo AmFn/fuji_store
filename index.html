@@ -1,0 +1,2454 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fuji Store</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: '#0078d4',
+            secondary: '#2c3e50',
+            accent: '#00a4ef',
+            neutral: '#f5f7fa',
+            'neutral-dark': '#e4e7ed',
+            'tencent-gray': '#f2f2f2',
+            'tencent-light-blue': '#e6f7ff',
+            'dark-bg': '#1e1e1e',
+            'dark-sidebar': '#252526',
+            'dark-hover': '#2d2d30',
+          },
+          fontFamily: {
+            sans: ['Microsoft YaHei', 'Segoe UI', 'sans-serif'],
+          },
+        },
+      }
+    }
+  </script>
+  <style>
+    /* 自定义滚动条 */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #ccc;
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #999;
+    }
+    
+    /* 拖拽区域 */
+    .drag-region {
+      -webkit-app-region: drag;
+    }
+    .no-drag {
+      -webkit-app-region: no-drag;
+    }
+    
+    /* 照片卡片悬停效果 */
+    .photo-card {
+      transition: all 0.3s ease;
+    }
+    .photo-card:hover {
+      transform: translateY(-4px);
+      box-shadow: 0 8px 25px rgba(0,0,0,0.15);
+    }
+    
+    /* 目录树样式 */
+    .directory-item {
+      transition: all 0.2s ease;
+    }
+    .directory-item:hover {
+      background-color: rgba(0, 120, 212, 0.1);
+    }
+    .directory-item.active {
+      background-color: rgba(0, 120, 212, 0.15);
+      border-left: 3px solid #0078d4;
+    }
+    
+    /* 加载动画 */
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.5; }
+    }
+    .loading-pulse {
+      animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+    
+    /* 右键菜单 */
+    .context-menu {
+      position: absolute;
+      background: white;
+      border: 1px solid #e0e0e0;
+      border-radius: 8px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+      z-index: 1000;
+      min-width: 160px;
+    }
+    .context-menu-item {
+      padding: 8px 16px;
+      cursor: pointer;
+      transition: background-color 0.2s;
+    }
+    .context-menu-item:hover {
+      background-color: #f5f5f5;
+    }
+    
+    /* 筛选标签 */
+    .filter-tag {
+      transition: all 0.2s ease;
+    }
+    .filter-tag:hover {
+      transform: scale(1.05);
+    }
+    
+    /* 时间线样式 */
+    .timeline-date {
+      position: relative;
+      padding-left: 20px;
+    }
+    .timeline-date::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 8px;
+      height: 8px;
+      background: #0078d4;
+      border-radius: 50%;
+    }
+  </style>
+</head>
+<body class="bg-neutral text-gray-800 h-screen overflow-hidden">
+  <!-- 自定义标题栏 -->
+  <div class="drag-region h-10 bg-white border-b border-gray-200 flex items-center justify-between px-4 select-none">
+    <div class="flex items-center space-x-2">
+      <i class="fa fa-camera text-primary"></i>
+      <span class="text-gray-800 text-sm font-medium">Fuji Parse</span>
+    </div>
+    <div class="flex items-center space-x-2 no-drag">
+      <button onclick="window.electronAPI.windowControl('minimize')" class="w-8 h-8 flex items-center justify-center text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded transition-colors">
+        <i class="fa fa-minus text-xs"></i>
+      </button>
+      <button onclick="window.electronAPI.windowControl('maximize')" class="w-8 h-8 flex items-center justify-center text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded transition-colors">
+        <i class="fa fa-square-o text-xs"></i>
+      </button>
+      <button onclick="window.electronAPI.windowControl('close')" class="w-8 h-8 flex items-center justify-center text-gray-500 hover:text-red-600 hover:bg-red-50 rounded transition-colors">
+        <i class="fa fa-times text-xs"></i>
+      </button>
+    </div>
+  </div>
+
+  <div class="flex h-[calc(100vh-40px)]">
+    <!-- 左侧边栏 -->
+    <aside class="w-64 bg-white border-r border-gray-200 flex flex-col">
+      <!-- 导航菜单 -->
+      <nav class="p-4 space-y-1">
+        <button onclick="switchView('photos')" id="nav-photos" class="w-full flex items-center space-x-3 px-3 py-2 rounded-lg bg-tencent-light-blue text-primary font-medium transition-colors">
+          <i class="fa fa-images w-5 text-center"></i>
+          <span>全部照片</span>
+        </button>
+        <button onclick="switchView('timeline')" id="nav-timeline" class="w-full flex items-center space-x-3 px-3 py-2 rounded-lg hover:bg-gray-100 text-gray-700 transition-colors">
+          <i class="fa fa-clock-o w-5 text-center"></i>
+          <span>时间线</span>
+        </button>
+        <button onclick="switchView('favorites')" id="nav-favorites" class="w-full flex items-center space-x-3 px-3 py-2 rounded-lg hover:bg-gray-100 text-gray-700 transition-colors">
+          <i class="fa fa-heart w-5 text-center"></i>
+          <span>收藏</span>
+        </button>
+        <button onclick="switchView('tags')" id="nav-tags" class="w-full flex items-center space-x-3 px-3 py-2 rounded-lg hover:bg-gray-100 text-gray-700 transition-colors">
+          <i class="fa fa-tags w-5 text-center"></i>
+          <span>标签</span>
+        </button>
+        <button onclick="switchView('hidden')" id="nav-hidden" class="w-full flex items-center space-x-3 px-3 py-2 rounded-lg hover:bg-gray-100 text-gray-700 transition-colors">
+          <i class="fa fa-eye-slash w-5 text-center"></i>
+          <span>隐藏</span>
+        </button>
+        <button onclick="switchView('stats')" id="nav-stats" class="w-full flex items-center space-x-3 px-3 py-2 rounded-lg hover:bg-gray-100 text-gray-700 transition-colors">
+          <i class="fa fa-bar-chart w-5 text-center"></i>
+          <span>统计</span>
+        </button>
+        <button onclick="switchView('recipes')" id="nav-recipes" class="w-full flex items-center space-x-3 px-3 py-2 rounded-lg hover:bg-gray-100 text-gray-700 transition-colors">
+          <i class="fa fa-flask w-5 text-center"></i>
+          <span>配方</span>
+        </button>
+      </nav>
+
+      <!-- 分隔线 -->
+      <div class="mx-4 border-t border-gray-200"></div>
+
+      <!-- 目录管理 -->
+      <div class="flex-1 overflow-y-auto p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-xs font-semibold text-gray-500 uppercase tracking-wider">目录</h3>
+          <button onclick="addDirectory()" class="text-primary hover:bg-primary hover:text-white p-1 rounded transition-colors" title="添加目录">
+            <i class="fa fa-plus text-xs"></i>
+          </button>
+        </div>
+        <div id="directory-tree" class="space-y-1">
+          <!-- 目录列表将在这里动态生成 -->
+        </div>
+      </div>
+
+      <!-- 底部统计 -->
+      <div class="p-4 border-t border-gray-200 bg-gray-50">
+        <div class="grid grid-cols-2 gap-2 text-xs text-gray-600 mb-3">
+          <div class="text-center">
+            <div id="stat-total" class="font-bold text-lg text-primary">0</div>
+            <div>照片</div>
+          </div>
+          <div class="text-center">
+            <div id="stat-dirs" class="font-bold text-lg text-primary">0</div>
+            <div>目录</div>
+          </div>
+        </div>
+        <!-- 设置按钮 -->
+        <button onclick="showSettingsModal()" class="w-full flex items-center justify-center space-x-2 px-3 py-2 rounded-lg border border-gray-300 hover:bg-gray-100 text-gray-700 transition-colors text-sm">
+          <i class="fa fa-cog"></i>
+          <span>设置</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- 主内容区 -->
+    <main class="flex-1 flex flex-col bg-neutral overflow-hidden">
+      <!-- 工具栏 -->
+      <div class="bg-white border-b border-gray-200 px-6 py-3 flex items-center justify-between">
+        <div class="flex items-center space-x-4">
+          <!-- 搜索框 -->
+          <div class="relative">
+            <i class="fa fa-search absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400"></i>
+            <input type="text" id="search-input" placeholder="搜索照片..." 
+              class="pl-10 pr-4 py-2 w-64 border border-gray-300 rounded-lg focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-sm"
+              onkeyup="handleSearch(event)">
+          </div>
+          
+          <!-- 视图切换 -->
+          <div class="flex items-center bg-gray-100 rounded-lg p-1">
+            <button onclick="setViewMode('grid')" id="view-grid" class="px-3 py-1 rounded bg-white shadow-sm text-primary text-sm">
+              <i class="fa fa-th"></i>
+            </button>
+            <button onclick="setViewMode('list')" id="view-list" class="px-3 py-1 rounded text-gray-600 hover:text-gray-800 text-sm">
+              <i class="fa fa-list"></i>
+            </button>
+          </div>
+        </div>
+
+        <div class="flex items-center space-x-3">
+          <!-- 筛选器 -->
+          <select id="filter-film-mode" onchange="applyFilters()" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary">
+            <option value="">所有胶片模拟</option>
+          </select>
+          
+          <select id="filter-camera" onchange="applyFilters()" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary">
+            <option value="">所有相机</option>
+          </select>
+
+          <select id="filter-file-type" onchange="applyFilters()" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary">
+            <option value="all">所有文件</option>
+            <option value="jpg" selected>仅 JPG</option>
+            <option value="raf">仅 RAF</option>
+          </select>
+          <select id="sort-by" onchange="applySort()" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary">
+            <option value="date-desc">日期 (新→旧)</option>
+            <option value="date-asc">日期 (旧→新)</option>
+            <option value="name">名称</option>
+            <option value="rating">评分</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- 内容区域 -->
+      <div id="content-area" class="flex-1 overflow-y-auto p-6">
+        <!-- 照片网格视图 -->
+        <div id="photos-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
+          <!-- 照片卡片将在这里动态生成 -->
+        </div>
+
+        <!-- 照片列表视图 -->
+        <div id="photos-list" class="hidden space-y-2">
+          <!-- 列表项将在这里动态生成 -->
+        </div>
+
+        <!-- 时间线视图 -->
+        <div id="timeline-view" class="hidden space-y-8">
+          <!-- 时间线内容将在这里动态生成 -->
+        </div>
+
+        <!-- 收藏视图 -->
+        <div id="favorites-view" class="hidden">
+          <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4" id="favorites-grid">
+            <!-- 收藏照片将在这里显示 -->
+          </div>
+        </div>
+
+        <!-- 标签视图 -->
+        <div id="tags-view" class="hidden space-y-6">
+          <div class="flex items-center justify-between mb-4">
+            <h2 class="text-xl font-semibold">标签管理</h2>
+            <button onclick="showAddTagModal()" class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-opacity-90 transition-colors">
+              <i class="fa fa-plus mr-1"></i> 添加标签
+            </button>
+          </div>
+          <div id="tags-list" class="space-y-3">
+            <!-- 标签列表将在这里显示 -->
+          </div>
+        </div>
+
+        <!-- 隐藏照片视图 -->
+        <div id="hidden-view" class="hidden">
+          <div class="flex items-center justify-between mb-4">
+            <h2 class="text-xl font-semibold">隐藏的照片</h2>
+            <button onclick="restoreAllHidden()" class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-opacity-90 transition-colors">
+              <i class="fa fa-eye mr-1"></i> 全部恢复
+            </button>
+          </div>
+          <div id="hidden-photos" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
+            <!-- 隐藏的照片将在这里显示 -->
+          </div>
+        </div>
+
+        <!-- 统计视图 -->
+        <div id="stats-view" class="hidden space-y-6">
+          <!-- 统计内容将在这里显示 -->
+        </div>
+
+        <!-- 配方视图 -->
+        <div id="recipes-view" class="hidden space-y-6">
+          <div class="flex items-center justify-between mb-4">
+            <h2 class="text-xl font-semibold">配方管理</h2>
+            <button onclick="showCreateRecipeModal()" class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-opacity-90 transition-colors">
+              <i class="fa fa-plus mr-1"></i> 新建配方
+            </button>
+          </div>
+          <div id="recipes-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            <!-- 配方卡片将在这里显示 -->
+          </div>
+        </div>
+
+        <!-- 配方详情视图 -->
+        <div id="recipe-detail-view" class="hidden space-y-6">
+          <div class="flex items-center justify-between mb-4">
+            <div class="flex items-center space-x-4">
+              <button onclick="backToRecipes()" class="px-3 py-2 border border-gray-300 rounded-lg hover:bg-gray-50">
+                <i class="fa fa-arrow-left mr-1"></i> 返回
+              </button>
+              <h2 id="recipe-detail-title" class="text-xl font-semibold">配方详情</h2>
+            </div>
+            <div class="flex items-center space-x-2">
+              <button onclick="editCurrentRecipe()" class="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50">
+                <i class="fa fa-edit mr-1"></i> 编辑
+              </button>
+              <button onclick="deleteCurrentRecipe()" class="px-4 py-2 border border-red-300 text-red-600 rounded-lg hover:bg-red-50">
+                <i class="fa fa-trash mr-1"></i> 删除
+              </button>
+            </div>
+          </div>
+          <div id="recipe-detail-content" class="space-y-6">
+            <!-- 配方详情将在这里显示 -->
+          </div>
+          <div id="recipe-photos" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
+            <!-- 配方关联的照片将在这里显示 -->
+          </div>
+        </div>
+
+        <!-- 空状态 -->
+        <div id="empty-state" class="hidden flex flex-col items-center justify-center h-full text-gray-400">
+          <i class="fa fa-images text-6xl mb-4"></i>
+          <p class="text-lg">暂无照片</p>
+          <p class="text-sm mt-2">点击左侧"+"按钮添加目录</p>
+        </div>
+
+        <!-- 加载状态 -->
+        <div id="loading-state" class="hidden flex flex-col items-center justify-center h-full">
+          <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mb-4"></div>
+          <p class="text-gray-600">正在加载照片...</p>
+        </div>
+      </div>
+
+      <!-- 底部状态栏 -->
+      <div class="bg-white border-t border-gray-200 px-6 py-3 flex items-center justify-between text-sm text-gray-600">
+        <div class="flex items-center space-x-4">
+          <span id="status-text">就绪</span>
+          <span id="total-photos" class="hidden">0</span>
+        </div>
+        <div class="flex items-center space-x-4">
+          <!-- 分页控件 -->
+          <div class="flex items-center space-x-2">
+            <button id="prev-page" class="px-3 py-1.5 rounded-lg border border-gray-300 hover:bg-gray-50 hover:text-primary disabled:opacity-50 disabled:cursor-not-allowed transition-colors" onclick="prevPage()" disabled>
+              <i class="fa fa-angle-left"></i>
+            </button>
+            <span id="page-info" class="text-sm font-medium min-w-[80px] text-center">第 1 页</span>
+            <button id="next-page" class="px-3 py-1.5 rounded-lg border border-gray-300 hover:bg-gray-50 hover:text-primary disabled:opacity-50 disabled:cursor-not-allowed transition-colors" onclick="nextPage()" disabled>
+              <i class="fa fa-angle-right"></i>
+            </button>
+          </div>
+          <span id="selection-info"></span>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- 扫描进度弹窗 -->
+  <div id="scan-modal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+    <div class="bg-white rounded-xl p-6 w-96 shadow-2xl">
+      <h3 class="text-lg font-semibold mb-4">正在扫描目录</h3>
+      <div class="mb-2 flex justify-between text-sm text-gray-600">
+        <span id="scan-status">准备中...</span>
+        <span id="scan-progress-text">0%</span>
+      </div>
+      <div class="w-full bg-gray-200 rounded-full h-2 mb-4">
+        <div id="scan-progress-bar" class="bg-primary h-2 rounded-full transition-all duration-300" style="width: 0%"></div>
+      </div>
+      <p id="scan-detail" class="text-xs text-gray-500">0 / 0 文件</p>
+    </div>
+  </div>
+
+  <!-- 照片详情弹窗 -->
+  <div id="photo-modal" class="hidden fixed inset-0 bg-black bg-opacity-90 flex items-center justify-center z-50">
+    <button onclick="closePhotoModal()" class="absolute top-4 right-4 text-white text-2xl hover:text-gray-300">
+      <i class="fa fa-times"></i>
+    </button>
+    <div class="flex max-w-6xl max-h-[90vh]">
+      <div class="flex-1 flex items-center justify-center">
+        <img id="modal-image" src="" alt="" class="max-w-full max-h-[85vh] object-contain">
+      </div>
+      <div class="w-80 bg-white p-6 overflow-y-auto">
+        <h3 id="modal-filename" class="text-lg font-semibold mb-4 break-all"></h3>
+        <div id="modal-metadata" class="space-y-3 text-sm">
+          <!-- 元数据将在这里显示 -->
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 添加标签模态框 -->
+  <div id="add-tag-modal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+    <div class="bg-white rounded-xl p-6 w-96 shadow-2xl">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-semibold">添加标签</h3>
+        <button onclick="closeAddTagModal()" class="text-gray-500 hover:text-gray-700">
+          <i class="fa fa-times"></i>
+        </button>
+      </div>
+      <div class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">标签名称</label>
+          <input type="text" id="tag-name" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent" placeholder="输入标签名称">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">标签颜色</label>
+          <input type="color" id="tag-color" class="w-full h-10 border border-gray-300 rounded-lg cursor-pointer" value="#4A90E2">
+        </div>
+        <div class="flex justify-end space-x-3 pt-4">
+          <button onclick="closeAddTagModal()" class="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50">
+            取消
+          </button>
+          <button onclick="addTag()" class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-opacity-90">
+            保存
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 批量操作工具栏 -->
+  <div id="batch-toolbar" class="hidden fixed bottom-0 left-64 right-0 bg-white border-t border-gray-200 p-4 flex items-center justify-between z-40">
+    <div class="flex items-center space-x-4">
+      <span id="batch-selection-count" class="text-sm font-medium">已选择 0 张照片</span>
+      <button onclick="batchToggleFavorite()" class="px-3 py-1 border border-gray-300 rounded-lg hover:bg-gray-50 text-sm">
+        <i class="fa fa-heart mr-1"></i> 收藏
+      </button>
+      <button onclick="batchToggleHidden()" class="px-3 py-1 border border-gray-300 rounded-lg hover:bg-gray-50 text-sm">
+        <i class="fa fa-eye-slash mr-1"></i> 隐藏
+      </button>
+      <button onclick="showBatchAddTagModal()" class="px-3 py-1 border border-gray-300 rounded-lg hover:bg-gray-50 text-sm">
+        <i class="fa fa-tags mr-1"></i> 标签
+      </button>
+      <button onclick="showSelectRecipeModal()" class="px-3 py-1 border border-gray-300 rounded-lg hover:bg-gray-50 text-sm">
+        <i class="fa fa-flask mr-1"></i> 添加到配方
+      </button>
+    </div>
+    <button onclick="clearSelection()" class="px-4 py-1 border border-gray-300 rounded-lg hover:bg-gray-50 text-sm">
+      取消选择
+    </button>
+  </div>
+
+  <!-- 批量添加标签模态框 -->
+  <div id="batch-add-tag-modal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+    <div class="bg-white rounded-xl p-6 w-96 shadow-2xl">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-semibold">批量添加标签</h3>
+        <button onclick="closeBatchAddTagModal()" class="text-gray-500 hover:text-gray-700">
+          <i class="fa fa-times"></i>
+        </button>
+      </div>
+      <div class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">选择标签</label>
+          <select id="batch-tag-select" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent">
+            <option value="">-- 选择标签 --</option>
+          </select>
+        </div>
+        <div class="flex justify-end space-x-3 pt-4">
+          <button onclick="closeBatchAddTagModal()" class="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50">
+            取消
+          </button>
+          <button onclick="batchAddTags()" class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-opacity-90">
+            添加
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 新建/编辑配方模态框 -->
+  <div id="recipe-modal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+    <div class="bg-white rounded-xl p-6 w-[600px] max-h-[90vh] overflow-y-auto shadow-2xl">
+      <div class="flex items-center justify-between mb-4">
+        <h3 id="recipe-modal-title" class="text-lg font-semibold">新建配方</h3>
+        <button onclick="closeRecipeModal()" class="text-gray-500 hover:text-gray-700">
+          <i class="fa fa-times"></i>
+        </button>
+      </div>
+      <div class="space-y-4">
+        <input type="hidden" id="recipe-id">
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">配方名称 <span class="text-red-500">*</span></label>
+          <input type="text" id="recipe-name" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent" placeholder="输入配方名称">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">描述</label>
+          <textarea id="recipe-description" rows="2" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent" placeholder="输入配方描述"></textarea>
+        </div>
+        
+        <!-- 从照片识别配方 -->
+        <div class="bg-gray-50 p-3 rounded-lg">
+          <label class="block text-sm font-medium text-gray-700 mb-2">从照片识别配方</label>
+          <div class="flex space-x-2">
+            <select id="recipe-source-photo" class="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary text-sm">
+              <option value="">-- 选择照片 --</option>
+            </select>
+            <button onclick="recognizeRecipeFromPhoto()" class="px-4 py-2 bg-secondary text-white rounded-lg hover:bg-opacity-90 text-sm">
+              <i class="fa fa-magic mr-1"></i> 识别
+            </button>
+          </div>
+        </div>
+
+        <!-- 富士参数 -->
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">胶片模拟</label>
+            <input type="text" id="recipe-film-mode" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary text-sm" placeholder="如: Classic Chrome">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">白平衡</label>
+            <input type="text" id="recipe-white-balance" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary text-sm" placeholder="如: Auto">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">动态范围</label>
+            <input type="text" id="recipe-dynamic-range" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary text-sm" placeholder="如: DR200">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">清晰度</label>
+            <input type="text" id="recipe-clarity" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary text-sm" placeholder="如: 0">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">锐度</label>
+            <input type="text" id="recipe-sharpness" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary text-sm" placeholder="如: 0">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">饱和度</label>
+            <input type="text" id="recipe-saturation" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary text-sm" placeholder="如: 0">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">对比度</label>
+            <input type="text" id="recipe-contrast" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary text-sm" placeholder="如: 0">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">阴影色调</label>
+            <input type="text" id="recipe-shadow-tone" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary text-sm" placeholder="如: 0">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">高光色调</label>
+            <input type="text" id="recipe-highlight-tone" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary text-sm" placeholder="如: 0">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">降噪</label>
+            <input type="text" id="recipe-noise-reduction" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary text-sm" placeholder="如: 0">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">颗粒效果</label>
+            <input type="text" id="recipe-grain-effect" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary text-sm" placeholder="如: Off">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">色彩效果</label>
+            <input type="text" id="recipe-color-chrome" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary text-sm" placeholder="如: Off">
+          </div>
+        </div>
+
+        <div class="flex justify-end space-x-3 pt-4">
+          <button onclick="closeRecipeModal()" class="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50">
+            取消
+          </button>
+          <button onclick="saveRecipe()" class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-opacity-90">
+            保存
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 选择配方模态框（用于给照片添加配方） -->
+  <div id="select-recipe-modal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+    <div class="bg-white rounded-xl p-6 w-96 shadow-2xl">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-semibold">添加到配方</h3>
+        <button onclick="closeSelectRecipeModal()" class="text-gray-500 hover:text-gray-700">
+          <i class="fa fa-times"></i>
+        </button>
+      </div>
+      <div class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">选择配方</label>
+          <select id="select-recipe-id" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent">
+            <option value="">-- 选择配方 --</option>
+          </select>
+        </div>
+        <div class="flex justify-end space-x-3 pt-4">
+          <button onclick="closeSelectRecipeModal()" class="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50">
+            取消
+          </button>
+          <button onclick="addPhotoToRecipe()" class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-opacity-90">
+            添加
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 设置模态框 -->
+  <div id="settings-modal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+    <div class="bg-white rounded-xl p-6 w-[500px] shadow-2xl">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-semibold">设置</h3>
+        <button onclick="closeSettingsModal()" class="text-gray-500 hover:text-gray-700">
+          <i class="fa fa-times"></i>
+        </button>
+      </div>
+      <div class="space-y-6">
+        <div>
+          <h4 class="text-sm font-medium text-gray-700 mb-3">存储设置</h4>
+          <div class="bg-gray-50 p-3 rounded-lg">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-sm text-gray-600">存储路径</span>
+              <button onclick="selectStoragePath()" class="px-3 py-1 text-sm bg-primary text-white rounded hover:bg-opacity-90">
+                更改
+              </button>
+            </div>
+            <p id="current-storage-path" class="text-xs text-gray-500 break-all">默认路径</p>
+          </div>
+        </div>
+        
+        <div>
+          <h4 class="text-sm font-medium text-gray-700 mb-3">缓存设置</h4>
+          <div class="bg-gray-50 p-3 rounded-lg space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-sm text-gray-600">缩略图缓存</span>
+              <button onclick="clearThumbnailCache()" class="px-3 py-1 text-sm border border-gray-300 rounded hover:bg-gray-100">
+                清除缓存
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <h4 class="text-sm font-medium text-gray-700 mb-3">关于</h4>
+          <div class="bg-gray-50 p-3 rounded-lg">
+            <p class="text-sm text-gray-600">Fuji Store v1.0</p>
+            <p class="text-xs text-gray-500 mt-1">富士照片管理与配方工具</p>
+          </div>
+        </div>
+
+        <div class="flex justify-end pt-4">
+          <button onclick="closeSettingsModal()" class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-opacity-90">
+            确定
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="performance.js"></script>
+  <script>
+    // 全局状态
+    let currentView = 'photos';
+    let viewMode = 'grid';
+    let directories = [];
+    let photos = [];
+    let allPhotos = []; // 存储所有照片
+    let tags = [];
+    let recipes = [];
+    let currentDirectory = null;
+    let currentRecipe = null;
+    let selectedPhotos = new Set();
+    let currentPage = 1;
+    const pageSize = 50; // 每页显示50张照片
+    let isLoading = false;
+    let hasMore = true;
+    let totalPhotos = 0; // 总照片数
+
+    // 初始化
+    document.addEventListener('DOMContentLoaded', async () => {
+      await loadDirectories();
+      await loadPhotos();
+      await loadTags();
+      await loadFilters();
+      await updateStatistics();
+      
+      // 设置滚动监听器
+      setupScrollListener();
+      
+      // 监听扫描进度
+      window.electronAPI.onScanProgress((data) => {
+        updateScanProgress(data);
+      });
+      
+      // 监听重新生成缩略图进度
+      window.electronAPI.onRegenerateProgress((data) => {
+        updateRegenerateProgress(data);
+      });
+      
+      // 监听打开照片模态框事件（来自 performance.js）
+      document.addEventListener('openPhotoModal', (event) => {
+        openPhotoModal(event.detail.photoId);
+      });
+    });
+
+    // 切换视图
+    function switchView(view) {
+      currentView = view;
+      
+      // 更新导航状态
+      document.querySelectorAll('nav button').forEach(btn => {
+        btn.classList.remove('bg-tencent-light-blue', 'text-primary', 'font-medium');
+        btn.classList.add('hover:bg-gray-100', 'text-gray-700');
+      });
+      document.getElementById(`nav-${view}`).classList.add('bg-tencent-light-blue', 'text-primary', 'font-medium');
+      document.getElementById(`nav-${view}`).classList.remove('hover:bg-gray-100', 'text-gray-700');
+      
+      // 隐藏所有视图
+      document.getElementById('photos-grid').parentElement.classList.add('hidden');
+      document.getElementById('timeline-view').classList.add('hidden');
+      document.getElementById('favorites-view').classList.add('hidden');
+      document.getElementById('tags-view').classList.add('hidden');
+      document.getElementById('hidden-view').classList.add('hidden');
+      document.getElementById('stats-view').classList.add('hidden');
+      document.getElementById('recipes-view').classList.add('hidden');
+      document.getElementById('recipe-detail-view').classList.add('hidden');
+      
+      // 显示对应视图
+      switch(view) {
+        case 'photos':
+          document.getElementById('photos-grid').parentElement.classList.remove('hidden');
+          loadPhotos();
+          break;
+        case 'timeline':
+          document.getElementById('timeline-view').classList.remove('hidden');
+          renderTimeline();
+          break;
+        case 'favorites':
+          document.getElementById('favorites-view').classList.remove('hidden');
+          renderFavorites();
+          break;
+        case 'tags':
+          document.getElementById('tags-view').classList.remove('hidden');
+          renderTags();
+          break;
+        case 'hidden':
+          document.getElementById('hidden-view').classList.remove('hidden');
+          renderHiddenPhotos();
+          break;
+        case 'stats':
+          document.getElementById('stats-view').classList.remove('hidden');
+          renderStats();
+          break;
+        case 'recipes':
+          document.getElementById('recipes-view').classList.remove('hidden');
+          renderRecipes();
+          break;
+      }
+    }
+
+    // 设置视图模式
+    function setViewMode(mode) {
+      viewMode = mode;
+      document.getElementById('view-grid').classList.toggle('bg-white', mode === 'grid');
+      document.getElementById('view-grid').classList.toggle('shadow-sm', mode === 'grid');
+      document.getElementById('view-grid').classList.toggle('text-primary', mode === 'grid');
+      document.getElementById('view-list').classList.toggle('bg-white', mode === 'list');
+      document.getElementById('view-list').classList.toggle('shadow-sm', mode === 'list');
+      document.getElementById('view-list').classList.toggle('text-primary', mode === 'list');
+      
+      if (mode === 'grid') {
+        document.getElementById('photos-grid').classList.remove('hidden');
+        document.getElementById('photos-list').classList.add('hidden');
+      } else {
+        document.getElementById('photos-grid').classList.add('hidden');
+        document.getElementById('photos-list').classList.remove('hidden');
+      }
+      
+      optimizedRenderPhotos();
+    }
+
+    // 加载目录
+    async function loadDirectories() {
+      try {
+        directories = await window.electronAPI.getDirectories();
+        renderDirectoryTree();
+      } catch (error) {
+        console.error('Error loading directories:', error);
+      }
+    }
+
+    // 渲染目录树
+    function renderDirectoryTree() {
+      const container = document.getElementById('directory-tree');
+      
+      if (directories.length === 0) {
+        container.innerHTML = `
+          <div class="text-center py-8 text-gray-400 text-sm">
+            <i class="fa fa-folder-open text-2xl mb-2"></i>
+            <p>暂无目录</p>
+            <p class="text-xs mt-1">点击 + 添加</p>
+          </div>
+        `;
+        return;
+      }
+      
+      container.innerHTML = directories.map(dir => `
+        <div class="directory-item ${currentDirectory === dir.id ? 'active' : ''} rounded-lg cursor-pointer" 
+             onclick="selectDirectory(${dir.id})"
+             oncontextmenu="showDirectoryContextMenu(event, ${dir.id})">
+          <div class="flex items-center space-x-2 px-3 py-2">
+            <i class="fa fa-folder text-yellow-500"></i>
+            <span class="text-sm truncate flex-1">${dir.name}</span>
+            <span class="text-xs text-gray-400 mr-2">${dir.photo_count || 0}</span>
+            <button class="refresh-button p-1 rounded-full hover:bg-gray-100" 
+                    onclick="event.stopPropagation(); refreshDirectory(${dir.id})"
+                    title="刷新目录">
+              <i class="fa fa-refresh text-gray-500 text-xs"></i>
+            </button>
+            <button class="regenerate-button p-1 rounded-full hover:bg-gray-100" 
+                    onclick="event.stopPropagation(); regenerateThumbnails(${dir.id})"
+                    title="重新生成缩略图">
+              <i class="fa fa-picture-o text-gray-500 text-xs"></i>
+            </button>
+          </div>
+          ${dir.children && dir.children.length > 0 ? `
+            <div class="ml-4 border-l border-gray-200">
+              ${renderDirectoryChildren(dir.children)}
+            </div>
+          ` : ''}
+        </div>
+      `).join('');
+    }
+
+    // 渲染子目录
+    function renderDirectoryChildren(children) {
+      return children.map(child => `
+        <div class="directory-item ${currentDirectory === child.id ? 'active' : ''} rounded-lg cursor-pointer"
+             onclick="selectDirectory(${child.id})"
+             oncontextmenu="showDirectoryContextMenu(event, ${child.id})">
+          <div class="flex items-center space-x-2 px-3 py-2">
+            <i class="fa fa-folder text-yellow-500"></i>
+            <span class="text-sm truncate flex-1">${child.name}</span>
+            <span class="text-xs text-gray-400 mr-2">${child.photo_count || 0}</span>
+            <button class="refresh-button p-1 rounded-full hover:bg-gray-100" 
+                    onclick="event.stopPropagation(); refreshDirectory(${child.id})"
+                    title="刷新目录">
+              <i class="fa fa-refresh text-gray-500 text-xs"></i>
+            </button>
+            <button class="regenerate-button p-1 rounded-full hover:bg-gray-100" 
+                    onclick="event.stopPropagation(); regenerateThumbnails(${child.id})"
+                    title="重新生成缩略图">
+              <i class="fa fa-picture-o text-gray-500 text-xs"></i>
+            </button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    // 选择目录
+    async function selectDirectory(directoryId) {
+      currentDirectory = directoryId;
+      renderDirectoryTree();
+      
+      document.getElementById('loading-state').classList.remove('hidden');
+      document.getElementById('photos-grid').classList.add('hidden');
+      
+      currentPage = 1;
+      allPhotos = [];
+      hasMore = true;
+      
+      try {
+        await loadMorePhotosByDirectory(directoryId);
+        document.getElementById('loading-state').classList.add('hidden');
+        document.getElementById('photos-grid').classList.remove('hidden');
+      } catch (error) {
+        console.error('Error loading photos:', error);
+        document.getElementById('loading-state').classList.add('hidden');
+      }
+    }
+
+    // 加载更多目录照片
+    async function loadMorePhotosByDirectory(directoryId) {
+      if (isLoading || !hasMore) return;
+      
+      isLoading = true;
+      
+      try {
+        const offset = (currentPage - 1) * pageSize;
+        const newPhotos = await window.electronAPI.getPhotosByDirectory({ 
+          directoryId, 
+          limit: pageSize, 
+          offset 
+        });
+        
+        // 应用文件类型筛选
+        const fileType = document.getElementById('filter-file-type').value;
+        let filteredPhotos = newPhotos;
+        if (fileType === 'jpg') {
+          // 支持大写和小写的扩展名
+          filteredPhotos = newPhotos.filter(p => {
+            const lowerPath = p.file_path.toLowerCase();
+            return lowerPath.endsWith('.jpg') || lowerPath.endsWith('.jpeg');
+          });
+        } else if (fileType === 'raf') {
+          // 筛选 RAF 文件
+          filteredPhotos = newPhotos.filter(p => p.file_path.toLowerCase().endsWith('.raf'));
+        }
+        // 如果选择了 "all"，则不过滤
+        
+        allPhotos = [...allPhotos, ...filteredPhotos];
+        photos = allPhotos;
+        
+        if (filteredPhotos.length < pageSize) {
+          hasMore = false;
+        }
+        
+        // 更新分页信息
+        updatePagination();
+        
+        currentPage++;
+        optimizedRenderPhotos();
+      } catch (error) {
+        console.error('Error loading more photos by directory:', error);
+      } finally {
+        isLoading = false;
+      }
+    }
+
+    // 添加目录
+    async function addDirectory() {
+      try {
+        const result = await window.electronAPI.selectDirectory();
+        if (result) {
+          // 显示扫描进度
+          showScanModal();
+          
+          // 开始扫描
+          const scanResult = await window.electronAPI.scanDirectory(result.id);
+          
+          if (scanResult.success) {
+            hideScanModal();
+            await loadDirectories();
+            await selectDirectory(result.id);
+            await updateStatistics();
+          }
+        }
+      } catch (error) {
+        console.error('Error adding directory:', error);
+        hideScanModal();
+      }
+    }
+
+    // 显示扫描进度
+    function showScanModal() {
+      document.getElementById('scan-modal').classList.remove('hidden');
+      document.getElementById('scan-progress-bar').style.width = '0%';
+      document.getElementById('scan-progress-text').textContent = '0%';
+      document.getElementById('scan-status').textContent = '正在扫描...';
+    }
+
+    // 隐藏扫描进度
+    function hideScanModal() {
+      document.getElementById('scan-modal').classList.add('hidden');
+    }
+
+    // 刷新目录，识别最新照片
+    async function refreshDirectory(directoryId) {
+      try {
+        // 显示扫描进度
+        showScanModal();
+        
+        // 开始扫描
+        const scanResult = await window.electronAPI.scanDirectory(directoryId);
+        
+        if (scanResult.success) {
+          hideScanModal();
+          await loadDirectories();
+          if (currentDirectory === directoryId) {
+            await selectDirectory(directoryId);
+          }
+          await updateStatistics();
+        }
+      } catch (error) {
+        console.error('Error refreshing directory:', error);
+        hideScanModal();
+      }
+    }
+
+    // 重新生成缩略图
+    async function regenerateThumbnails(directoryId) {
+      try {
+        // 显示重新生成进度弹窗
+        showRegenerateModal();
+        
+        // 开始重新生成
+        const result = await window.electronAPI.regenerateThumbnails(directoryId);
+        
+        if (result.success) {
+          hideRegenerateModal();
+          
+          // 显示结果
+          const { success, failed } = result.results;
+          alert(`缩略图重新生成完成！\n成功: ${success} 张\n失败: ${failed} 张`);
+          
+          // 刷新当前视图
+          if (currentDirectory === directoryId) {
+            await selectDirectory(directoryId);
+          }
+        }
+      } catch (error) {
+        console.error('Error regenerating thumbnails:', error);
+        hideRegenerateModal();
+        alert('重新生成缩略图失败: ' + error.message);
+      }
+    }
+
+    // 显示重新生成进度弹窗
+    function showRegenerateModal() {
+      document.getElementById('scan-modal').classList.remove('hidden');
+      document.getElementById('scan-progress-bar').style.width = '0%';
+      document.getElementById('scan-progress-text').textContent = '0%';
+      document.getElementById('scan-status').textContent = '正在重新生成缩略图...';
+      document.getElementById('scan-detail').textContent = '准备中...';
+    }
+
+    // 隐藏重新生成进度弹窗
+    function hideRegenerateModal() {
+      document.getElementById('scan-modal').classList.add('hidden');
+    }
+
+    // 更新重新生成进度
+    function updateRegenerateProgress(data) {
+      const { progress, processed, total, success, failed } = data;
+      document.getElementById('scan-progress-bar').style.width = `${progress}%`;
+      document.getElementById('scan-progress-text').textContent = `${progress}%`;
+      document.getElementById('scan-detail').textContent = `${processed} / ${total} 张 (成功: ${success}, 失败: ${failed})`;
+    }
+
+    // 更新扫描进度
+    function updateScanProgress(data) {
+      const { progress, processed, total, newFiles = 0 } = data;
+      document.getElementById('scan-progress-bar').style.width = `${progress}%`;
+      document.getElementById('scan-progress-text').textContent = `${progress}%`;
+      document.getElementById('scan-detail').textContent = `${processed} / ${total} 文件 (新增 ${newFiles} 个)`;
+    }
+
+    // 加载照片
+    async function loadPhotos() {
+      currentPage = 1;
+      allPhotos = [];
+      hasMore = true;
+      await loadMorePhotos();
+    }
+
+    // 加载更多照片
+    async function loadMorePhotos() {
+      if (isLoading || !hasMore) return;
+      
+      isLoading = true;
+      
+      try {
+        console.log('Loading more photos...');
+        const offset = (currentPage - 1) * pageSize;
+        console.log(`Offset: ${offset}, Limit: ${pageSize}`);
+        // 获取文件类型筛选
+        const fileType = document.getElementById('filter-file-type').value;
+        console.log('File type filter:', fileType);
+        // 直接在数据库层面进行筛选
+        const result = await window.electronAPI.getAllPhotos({ 
+          limit: pageSize, 
+          offset, 
+          fileType 
+        });
+        const newPhotos = result.photos;
+        totalPhotos = result.total;
+        console.log(`Got ${newPhotos.length} photos, total: ${totalPhotos}`);
+        
+        // 不需要在前端进行筛选，因为已经在数据库层面进行了筛选
+        allPhotos = [...allPhotos, ...newPhotos];
+        photos = allPhotos;
+        console.log('Total photos:', allPhotos.length);
+        
+        // 只有当原始照片数量小于 pageSize 时，才认为没有更多照片
+        // 即使筛选结果为空，也继续加载下一页，直到所有照片都被处理完
+        if (newPhotos.length < pageSize) {
+          hasMore = false;
+          console.log('No more photos');
+        }
+        
+        // 更新分页信息
+        updatePagination();
+        
+        currentPage++;
+        console.log('Current page:', currentPage);
+        optimizedRenderPhotos();
+      } catch (error) {
+        console.error('Error loading more photos:', error);
+      } finally {
+        isLoading = false;
+      }
+    }
+
+    // 上一页
+    async function prevPage() {
+      if (currentPage > 2) {
+        currentPage -= 2;
+        allPhotos = [];
+        hasMore = true;
+        await loadMorePhotos();
+      }
+    }
+
+    // 下一页
+    async function nextPage() {
+      if (hasMore) {
+        await loadMorePhotos();
+      }
+    }
+
+    // 更新分页信息
+    function updatePagination() {
+      document.getElementById('page-info').textContent = `第 ${currentPage} 页`;
+      document.getElementById('prev-page').disabled = currentPage <= 1;
+      document.getElementById('next-page').disabled = !hasMore;
+    }
+
+    // 移除滚动监听，使用翻页组件
+    function setupScrollListener() {
+      // 不再需要滚动监听，使用翻页组件
+    }
+
+    // 渲染照片
+    function renderPhotos() {
+      const gridContainer = document.getElementById('photos-grid');
+      const listContainer = document.getElementById('photos-list');
+      
+      if (photos.length === 0) {
+        document.getElementById('empty-state').classList.remove('hidden');
+        gridContainer.classList.add('hidden');
+        listContainer.classList.add('hidden');
+        return;
+      }
+      
+      document.getElementById('empty-state').classList.add('hidden');
+      
+      if (viewMode === 'grid') {
+        gridContainer.classList.remove('hidden');
+        listContainer.classList.add('hidden');
+        
+        gridContainer.innerHTML = photos.map(photo => `
+          <div class="photo-card bg-white rounded-lg overflow-hidden shadow-sm cursor-pointer group" 
+               onclick="togglePhotoSelection(${photo.id}, event)"
+               oncontextmenu="showPhotoContextMenu(event, ${photo.id})")>
+            <div class="aspect-square bg-gray-100 relative overflow-hidden">
+              <img src="${photo.thumbnail_path === 'RAF_PLACEHOLDER' || !photo.thumbnail_path ? (photo.file_path.toLowerCase().endsWith('.raf') ? 'https://via.placeholder.com/400x400?text=RAF+Preview' : 'file://' + photo.file_path) : 'file://' + photo.thumbnail_path}" 
+                   alt="${photo.file_name}"
+                   class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" 
+                   loading="lazy">
+              ${selectedPhotos.has(photo.id) ? '<div class="absolute top-2 left-2 text-white bg-primary rounded-full w-6 h-6 flex items-center justify-center"><i class="fa fa-check text-xs"></i></div>' : ''}
+              ${photo.is_favorite ? '<div class="absolute top-2 right-2 text-red-500"><i class="fa fa-heart"></i></div>' : ''}
+              ${photo.rating > 0 ? `<div class="absolute top-2 left-2 ${selectedPhotos.has(photo.id) ? 'left-10' : ''} text-yellow-500 text-xs">${'★'.repeat(photo.rating)}</div>` : ''}
+            </div>
+            <div class="p-3">
+              <p class="text-sm font-medium truncate">${photo.file_name}</p>
+              <div class="flex items-center justify-between mt-1 text-xs text-gray-500">
+                <span>${photo.camera_model || 'Unknown'}</span>
+                <span>${photo.film_mode || ''}</span>
+              </div>
+              <p class="text-xs text-gray-400 mt-1">${formatDate(photo.date_time)}</p>
+            </div>
+          </div>
+        `).join('');
+      } else {
+        gridContainer.classList.add('hidden');
+        listContainer.classList.remove('hidden');
+        
+        listContainer.innerHTML = photos.map(photo => `
+          <div class="flex items-center space-x-4 p-3 bg-white rounded-lg shadow-sm hover:shadow-md transition-shadow cursor-pointer"
+               onclick="openPhotoModal(${photo.id})">
+            <div class="w-16 h-16 bg-gray-100 rounded overflow-hidden flex-shrink-0">
+              <img src="${photo.thumbnail_path === 'RAF_PLACEHOLDER' || !photo.thumbnail_path ? (photo.file_path.toLowerCase().endsWith('.raf') ? 'https://via.placeholder.com/100x100?text=RAF+Preview' : 'file://' + photo.file_path) : 'file://' + photo.thumbnail_path}" alt="" class="w-full h-full object-cover">
+            </div>
+            <div class="flex-1 min-w-0">
+              <p class="font-medium truncate">${photo.file_name}</p>
+              <p class="text-sm text-gray-500">${photo.camera_model || 'Unknown'} · ${photo.film_mode || 'No Film Sim'}</p>
+            </div>
+            <div class="text-right text-sm text-gray-500">
+              <p>${formatDate(photo.date_time)}</p>
+              <p>${formatFileSize(photo.file_size)}</p>
+            </div>
+          </div>
+        `).join('');
+      }
+      
+      // 更新状态文本
+      document.getElementById('status-text').textContent = `共 ${totalPhotos} 张照片，当前显示 ${photos.length} 张`;
+    }
+
+    // 渲染时间线
+    async function renderTimeline() {
+      const container = document.getElementById('timeline-view');
+      container.innerHTML = '<div class="flex justify-center py-8"><div class="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div></div>';
+      
+      try {
+        const timeline = await window.electronAPI.getTimeline();
+        
+        if (timeline.length === 0) {
+          container.innerHTML = `
+            <div class="text-center py-16 text-gray-400">
+              <i class="fa fa-clock-o text-4xl mb-4"></i>
+              <p>暂无时间线数据</p>
+            </div>
+          `;
+          return;
+        }
+        
+        container.innerHTML = timeline.map(day => `
+          <div class="mb-8">
+            <div class="timeline-date mb-4">
+              <h3 class="text-lg font-semibold">${formatDateLabel(day.date)}</h3>
+              <span class="text-sm text-gray-500">${day.count} 张照片</span>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+              ${day.photos.map(photo => `
+                <div class="photo-card bg-white rounded-lg overflow-hidden shadow-sm cursor-pointer"
+                     onclick="openPhotoModal(${photo.id})">
+                  <div class="aspect-square bg-gray-100">
+                    <img src="${photo.thumbnail_path === 'RAF_PLACEHOLDER' || !photo.thumbnail_path ? (photo.file_path.toLowerCase().endsWith('.raf') ? 'https://via.placeholder.com/400x400?text=RAF+Preview' : 'file://' + photo.file_path) : 'file://' + photo.thumbnail_path}" alt="" class="w-full h-full object-cover" loading="lazy">
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `).join('');
+      } catch (error) {
+        console.error('Error loading timeline:', error);
+      }
+    }
+
+    // 渲染收藏
+    async function renderFavorites() {
+      const container = document.getElementById('favorites-grid');
+      const viewContainer = document.getElementById('favorites-view');
+      container.innerHTML = '<div class="flex justify-center py-8 col-span-full"><div class="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div></div>';
+      
+      try {
+        const favorites = await window.electronAPI.getFavoritePhotos();
+        
+        if (favorites.length === 0) {
+          container.innerHTML = `
+            <div class="text-center py-16 text-gray-400 col-span-full">
+              <i class="fa fa-heart text-4xl mb-4"></i>
+              <p>暂无收藏照片</p>
+            </div>
+          `;
+          return;
+        }
+        
+        container.innerHTML = favorites.map(photo => `
+          <div class="photo-card bg-white rounded-lg overflow-hidden shadow-sm cursor-pointer"
+               onclick="openPhotoModal(${photo.id})">
+            <div class="aspect-square bg-gray-100 relative">
+              <img src="${photo.thumbnail_path === 'RAF_PLACEHOLDER' || !photo.thumbnail_path ? (photo.file_path.toLowerCase().endsWith('.raf') ? 'https://via.placeholder.com/400x400?text=RAF+Preview' : 'file://' + photo.file_path) : 'file://' + photo.thumbnail_path}" alt="" class="w-full h-full object-cover" loading="lazy">
+              <div class="absolute top-2 right-2 text-red-500"><i class="fa fa-heart"></i></div>
+            </div>
+            <div class="p-3">
+              <p class="text-sm font-medium truncate">${photo.file_name}</p>
+            </div>
+          </div>
+        `).join('');
+      } catch (error) {
+        console.error('Error loading favorites:', error);
+        container.innerHTML = `
+          <div class="text-center py-16 text-gray-400 col-span-full">
+            <i class="fa fa-exclamation-circle text-4xl mb-4"></i>
+            <p>加载收藏照片失败</p>
+          </div>
+        `;
+      }
+    }
+
+    // 渲染统计
+    async function renderStats() {
+      const container = document.getElementById('stats-view');
+      
+      try {
+        const stats = await window.electronAPI.getStatistics();
+        const filmStats = await window.electronAPI.getFilmModeStats();
+        
+        container.innerHTML = `
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            <div class="bg-white rounded-xl p-6 shadow-sm">
+              <div class="flex items-center justify-between">
+                <div>
+                  <p class="text-sm text-gray-500">总照片数</p>
+                  <p class="text-3xl font-bold text-primary">${stats.total_photos}</p>
+                </div>
+                <div class="w-12 h-12 bg-primary bg-opacity-10 rounded-full flex items-center justify-center">
+                  <i class="fa fa-images text-primary text-xl"></i>
+                </div>
+              </div>
+            </div>
+            
+            <div class="bg-white rounded-xl p-6 shadow-sm">
+              <div class="flex items-center justify-between">
+                <div>
+                  <p class="text-sm text-gray-500">相机型号</p>
+                  <p class="text-3xl font-bold text-primary">${stats.camera_models}</p>
+                </div>
+                <div class="w-12 h-12 bg-green-100 rounded-full flex items-center justify-center">
+                  <i class="fa fa-camera text-green-600 text-xl"></i>
+                </div>
+              </div>
+            </div>
+            
+            <div class="bg-white rounded-xl p-6 shadow-sm">
+              <div class="flex items-center justify-between">
+                <div>
+                  <p class="text-sm text-gray-500">胶片模拟</p>
+                  <p class="text-3xl font-bold text-primary">${stats.film_modes}</p>
+                </div>
+                <div class="w-12 h-12 bg-purple-100 rounded-full flex items-center justify-center">
+                  <i class="fa fa-film text-purple-600 text-xl"></i>
+                </div>
+              </div>
+            </div>
+            
+            <div class="bg-white rounded-xl p-6 shadow-sm">
+              <div class="flex items-center justify-between">
+                <div>
+                  <p class="text-sm text-gray-500">目录数</p>
+                  <p class="text-3xl font-bold text-primary">${directories.length}</p>
+                </div>
+                <div class="w-12 h-12 bg-yellow-100 rounded-full flex items-center justify-center">
+                  <i class="fa fa-folder text-yellow-600 text-xl"></i>
+                </div>
+              </div>
+            </div>
+          </div>
+          
+          ${filmStats.length > 0 ? `
+            <div class="bg-white rounded-xl p-6 shadow-sm">
+              <h3 class="text-lg font-semibold mb-4">胶片模拟使用统计</h3>
+              <div class="space-y-3">
+                ${filmStats.map(stat => `
+                  <div class="flex items-center">
+                    <span class="w-32 text-sm truncate">${stat.film_mode}</span>
+                    <div class="flex-1 mx-4 bg-gray-200 rounded-full h-2">
+                      <div class="bg-primary h-2 rounded-full" style="width: ${(stat.count / filmStats[0].count * 100)}%"></div>
+                    </div>
+                    <span class="text-sm text-gray-500 w-12 text-right">${stat.count}</span>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+        `;
+      } catch (error) {
+        console.error('Error loading stats:', error);
+      }
+    }
+
+    // 打开照片详情
+    function openPhotoModal(photoId) {
+      const photo = photos.find(p => p.id === photoId);
+      if (!photo) return;
+      
+      document.getElementById('modal-image').src = `file://${photo.file_path}`;
+      document.getElementById('modal-filename').textContent = photo.file_name;
+      
+      const metadataHtml = `
+            <div class="grid grid-cols-2 gap-4">
+              ${photo.camera_model ? `
+                <div>
+                  <label class="text-gray-500 text-xs">相机</label>
+                  <p class="font-medium">${photo.camera_model}</p>
+                </div>
+              ` : ''}
+              ${photo.lens_model ? `
+                <div>
+                  <label class="text-gray-500 text-xs">镜头</label>
+                  <p class="font-medium">${photo.lens_model}</p>
+                </div>
+              ` : ''}
+              ${photo.date_time ? `
+                <div>
+                  <label class="text-gray-500 text-xs">拍摄时间</label>
+                  <p class="font-medium">${formatDate(photo.date_time)}</p>
+                </div>
+              ` : ''}
+              ${photo.film_mode ? `
+                <div>
+                  <label class="text-gray-500 text-xs">胶片模拟</label>
+                  <p class="font-medium">${photo.film_mode}</p>
+                </div>
+              ` : ''}
+              ${photo.exposure_time ? `
+                <div>
+                  <label class="text-gray-500 text-xs">快门</label>
+                  <p class="font-medium">${photo.exposure_time}</p>
+                </div>
+              ` : ''}
+              ${photo.f_number ? `
+                <div>
+                  <label class="text-gray-500 text-xs">光圈</label>
+                  <p class="font-medium">F${photo.f_number}</p>
+                </div>
+              ` : ''}
+              ${photo.iso ? `
+                <div>
+                  <label class="text-gray-500 text-xs">ISO</label>
+                  <p class="font-medium">${photo.iso}</p>
+                </div>
+              ` : ''}
+              ${photo.focal_length ? `
+                <div>
+                  <label class="text-gray-500 text-xs">焦距</label>
+                  <p class="font-medium">${photo.focal_length}</p>
+                </div>
+              ` : ''}
+            </div>
+            
+            <div class="border-t pt-4 mt-4">
+              <div class="grid grid-cols-2 gap-2">
+                <button onclick="toggleFavorite(${photo.id})" class="py-2 border rounded-lg hover:bg-gray-50 ${photo.is_favorite ? 'text-red-500 border-red-300' : 'border-gray-300'}">
+                  <i class="fa fa-heart${photo.is_favorite ? '' : '-o'}"></i> ${photo.is_favorite ? '已收藏' : '收藏'}
+                </button>
+                <button onclick="toggleHidden(${photo.id})" class="py-2 border rounded-lg hover:bg-gray-50 ${photo.is_hidden ? 'text-gray-500 border-gray-300' : 'border-gray-300'}">
+                  <i class="fa fa-eye${photo.is_hidden ? '-slash' : ''}"></i> ${photo.is_hidden ? '已隐藏' : '隐藏'}
+                </button>
+                ${photo.stored_path ? `
+                <button onclick="deleteStoredPhoto(${photo.id}, '${photo.stored_path}')" class="py-2 text-red-600 border border-red-300 rounded-lg hover:bg-red-50">
+                  <i class="fa fa-trash"></i> 删除存储
+                </button>
+                ` : `
+                <button onclick="storePhoto(${photo.id}, '${photo.file_path}')" class="py-2 text-primary border border-primary rounded-lg hover:bg-primary hover:text-white transition-colors">
+                  <i class="fa fa-save"></i> 存储照片
+                </button>
+                `}
+                <button onclick="closePhotoModal()" class="py-2 bg-primary text-white rounded-lg hover:bg-opacity-90">
+                  关闭
+                </button>
+              </div>
+            </div>
+          `;
+          
+          document.getElementById('modal-metadata').innerHTML = metadataHtml;
+          document.getElementById('photo-modal').classList.remove('hidden');
+        }
+
+        // 关闭照片详情
+        function closePhotoModal() {
+          document.getElementById('photo-modal').classList.add('hidden');
+        }
+
+        // 切换收藏
+        async function toggleFavorite(photoId) {
+          try {
+            const result = await window.electronAPI.toggleFavorite(photoId);
+            const photo = photos.find(p => p.id === photoId);
+            if (photo) {
+              photo.is_favorite = result.is_favorite;
+              optimizedRenderPhotos();
+              openPhotoModal(photoId); // 刷新弹窗
+            }
+          } catch (error) {
+            console.error('Error toggling favorite:', error);
+          }
+        }
+
+    // 搜索
+    async function handleSearch(event) {
+      if (event.key === 'Enter') {
+        const query = event.target.value.trim();
+        if (query) {
+          document.getElementById('loading-state').classList.remove('hidden');
+          try {
+            photos = await window.electronAPI.searchPhotos(query);
+            // 应用文件类型筛选
+            const fileType = document.getElementById('filter-file-type').value;
+            if (fileType === 'jpg') {
+              photos = photos.filter(p => p.file_path.toLowerCase().endsWith('.jpg') || p.file_path.toLowerCase().endsWith('.jpeg'));
+            }
+            document.getElementById('loading-state').classList.add('hidden');
+            optimizedRenderPhotos();
+          } catch (error) {
+            console.error('Error searching:', error);
+          }
+        } else {
+          await loadPhotos();
+        }
+      }
+    }
+
+    // 加载筛选器选项
+    async function loadFilters() {
+      try {
+        const filmStats = await window.electronAPI.getFilmModeStats();
+        const filmSelect = document.getElementById('filter-film-mode');
+        filmStats.forEach(stat => {
+          const option = document.createElement('option');
+          option.value = stat.film_mode;
+          option.textContent = `${stat.film_mode} (${stat.count})`;
+          filmSelect.appendChild(option);
+        });
+      } catch (error) {
+        console.error('Error loading filters:', error);
+      }
+    }
+
+    // 应用筛选
+    async function applyFilters() {
+      const filmMode = document.getElementById('filter-film-mode').value;
+      const fileType = document.getElementById('filter-file-type').value;
+      
+      if (filmMode) {
+        try {
+          photos = await window.electronAPI.getPhotosByFilmMode(filmMode);
+          // 应用文件类型筛选
+          if (fileType === 'jpg') {
+            photos = photos.filter(p => p.file_path.toLowerCase().endsWith('.jpg') || p.file_path.toLowerCase().endsWith('.jpeg'));
+          }
+          optimizedRenderPhotos();
+        } catch (error) {
+          console.error('Error filtering:', error);
+        }
+      } else {
+        await loadPhotos();
+        // 应用文件类型筛选
+        if (fileType === 'jpg') {
+          photos = photos.filter(p => p.file_path.toLowerCase().endsWith('.jpg') || p.file_path.toLowerCase().endsWith('.jpeg'));
+        }
+        optimizedRenderPhotos();
+      }
+    }
+
+    // 应用排序
+    function applySort() {
+      const sortBy = document.getElementById('sort-by').value;
+      
+      photos.sort((a, b) => {
+        switch(sortBy) {
+          case 'date-desc':
+            return new Date(b.date_time) - new Date(a.date_time);
+          case 'date-asc':
+            return new Date(a.date_time) - new Date(b.date_time);
+          case 'name':
+            return a.file_name.localeCompare(b.file_name);
+          case 'rating':
+            return (b.rating || 0) - (a.rating || 0);
+          default:
+            return 0;
+        }
+      });
+      
+      optimizedRenderPhotos();
+    }
+
+    // 更新统计
+    async function updateStatistics() {
+      try {
+        const stats = await window.electronAPI.getStatistics();
+        document.getElementById('stat-total').textContent = stats.total_photos;
+        document.getElementById('stat-dirs').textContent = directories.length;
+      } catch (error) {
+        console.error('Error updating stats:', error);
+      }
+    }
+
+    // 工具函数
+    function formatDate(dateString) {
+      if (!dateString) return '';
+      const date = new Date(dateString);
+      return date.toLocaleString('zh-CN', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+    }
+
+    function formatDateLabel(dateString) {
+      const date = new Date(dateString);
+      const today = new Date();
+      const yesterday = new Date(today);
+      yesterday.setDate(yesterday.getDate() - 1);
+      
+      if (date.toDateString() === today.toDateString()) {
+        return '今天';
+      } else if (date.toDateString() === yesterday.toDateString()) {
+        return '昨天';
+      } else {
+        return date.toLocaleDateString('zh-CN', {
+          year: 'numeric',
+          month: 'long',
+          day: 'numeric',
+          weekday: 'long'
+        });
+      }
+    }
+
+    function formatFileSize(bytes) {
+      if (bytes === 0) return '0 B';
+      const k = 1024;
+      const sizes = ['B', 'KB', 'MB', 'GB'];
+      const i = Math.floor(Math.log(bytes) / Math.log(k));
+      return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+    }
+
+    // 右键菜单
+    function showDirectoryContextMenu(event, directoryId) {
+      event.preventDefault();
+      // 实现右键菜单逻辑
+    }
+
+    function showPhotoContextMenu(event, photoId) {
+      event.preventDefault();
+      // 实现右键菜单逻辑
+    }
+
+    // 键盘快捷键
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closePhotoModal();
+      }
+    });
+
+    // 加载标签
+    async function loadTags() {
+      try {
+        tags = await window.electronAPI.getTags();
+      } catch (error) {
+        console.error('Error loading tags:', error);
+      }
+    }
+
+    // 渲染标签管理界面
+    async function renderTags() {
+      const container = document.getElementById('tags-list');
+      
+      try {
+        tags = await window.electronAPI.getTags();
+        
+        if (tags.length === 0) {
+          container.innerHTML = `
+            <div class="text-center py-8 text-gray-400 text-sm">
+              <i class="fa fa-tags text-2xl mb-2"></i>
+              <p>暂无标签</p>
+              <p class="text-xs mt-1">点击 "添加标签" 创建</p>
+            </div>
+          `;
+          return;
+        }
+        
+        container.innerHTML = tags.map(tag => `
+          <div class="flex items-center justify-between bg-white p-4 rounded-lg shadow-sm">
+            <div class="flex items-center space-x-3">
+              <div class="w-4 h-4 rounded-full" style="background-color: ${tag.color}"></div>
+              <span class="font-medium">${tag.name}</span>
+              <span class="text-sm text-gray-500">${tag.photo_count} 张照片</span>
+            </div>
+            <div class="flex items-center space-x-2">
+              <button onclick="viewPhotosByTag(${tag.id})" class="px-3 py-1 text-sm border border-gray-300 rounded-lg hover:bg-gray-50">
+                查看照片
+              </button>
+              <button onclick="deleteTag(${tag.id})" class="px-3 py-1 text-sm text-red-600 border border-red-300 rounded-lg hover:bg-red-50">
+                删除
+              </button>
+            </div>
+          </div>
+        `).join('');
+      } catch (error) {
+        console.error('Error rendering tags:', error);
+      }
+    }
+
+    // 渲染隐藏照片
+    async function renderHiddenPhotos() {
+      const container = document.getElementById('hidden-photos');
+      
+      try {
+        const hiddenPhotos = await window.electronAPI.getHiddenPhotos();
+        
+        if (hiddenPhotos.length === 0) {
+          container.innerHTML = `
+            <div class="text-center py-16 text-gray-400">
+              <i class="fa fa-eye-slash text-4xl mb-4"></i>
+              <p>暂无隐藏照片</p>
+            </div>
+          `;
+          return;
+        }
+        
+        container.innerHTML = hiddenPhotos.map(photo => `
+          <div class="photo-card bg-white rounded-lg overflow-hidden shadow-sm cursor-pointer" 
+               onclick="openPhotoModal(${photo.id})")>
+            <div class="aspect-square bg-gray-100 relative">
+              <img src="${photo.thumbnail_path === 'RAF_PLACEHOLDER' || !photo.thumbnail_path ? (photo.file_path.toLowerCase().endsWith('.raf') ? 'https://via.placeholder.com/400x400?text=RAF+Preview' : 'file://' + photo.file_path) : 'file://' + photo.thumbnail_path}" 
+                   alt="${photo.file_name}"
+                   class="w-full h-full object-cover" 
+                   loading="lazy">
+              <div class="absolute inset-0 bg-black bg-opacity-40 flex items-center justify-center">
+                <i class="fa fa-eye-slash text-white text-2xl"></i>
+              </div>
+            </div>
+            <div class="p-3">
+              <p class="text-sm font-medium truncate">${photo.file_name}</p>
+              <p class="text-xs text-gray-400 mt-1">${formatDate(photo.date_time)}</p>
+              <div class="mt-2">
+                <button onclick="restoreHiddenPhoto(${photo.id})" class="w-full py-1 text-sm text-primary border border-primary rounded-lg hover:bg-primary hover:text-white transition-colors">
+                  恢复
+                </button>
+              </div>
+            </div>
+          </div>
+        `).join('');
+      } catch (error) {
+        console.error('Error rendering hidden photos:', error);
+      }
+    }
+
+    // 显示添加标签模态框
+    function showAddTagModal() {
+      document.getElementById('add-tag-modal').classList.remove('hidden');
+      document.getElementById('tag-name').value = '';
+      document.getElementById('tag-color').value = '#4A90E2';
+    }
+
+    // 关闭添加标签模态框
+    function closeAddTagModal() {
+      document.getElementById('add-tag-modal').classList.add('hidden');
+    }
+
+    // 添加标签
+    async function addTag() {
+      const name = document.getElementById('tag-name').value.trim();
+      const color = document.getElementById('tag-color').value;
+      
+      if (!name) {
+        alert('请输入标签名称');
+        return;
+      }
+      
+      try {
+        await window.electronAPI.addTag(name, color);
+        closeAddTagModal();
+        renderTags();
+      } catch (error) {
+        console.error('Error adding tag:', error);
+      }
+    }
+
+    // 删除标签
+    async function deleteTag(tagId) {
+      if (confirm('确定要删除这个标签吗？')) {
+        try {
+          await window.electronAPI.deleteTag(tagId);
+          renderTags();
+        } catch (error) {
+          console.error('Error deleting tag:', error);
+        }
+      }
+    }
+
+    // 查看标签下的照片
+    async function viewPhotosByTag(tagId) {
+      try {
+        photos = await window.electronAPI.getPhotosByTag(tagId);
+        // 应用文件类型筛选
+        const fileType = document.getElementById('filter-file-type').value;
+        if (fileType === 'jpg') {
+          photos = photos.filter(p => p.file_path.toLowerCase().endsWith('.jpg') || p.file_path.toLowerCase().endsWith('.jpeg'));
+        }
+        switchView('photos');
+        document.getElementById('status-text').textContent = `标签下的照片`;
+      } catch (error) {
+        console.error('Error loading photos by tag:', error);
+      }
+    }
+
+    // 显示批量添加标签模态框
+    function showBatchAddTagModal() {
+      const select = document.getElementById('batch-tag-select');
+      select.innerHTML = '<option value="">-- 选择标签 --</option>';
+      
+      tags.forEach(tag => {
+        const option = document.createElement('option');
+        option.value = tag.id;
+        option.textContent = tag.name;
+        select.appendChild(option);
+      });
+      
+      document.getElementById('batch-add-tag-modal').classList.remove('hidden');
+    }
+
+    // 关闭批量添加标签模态框
+    function closeBatchAddTagModal() {
+      document.getElementById('batch-add-tag-modal').classList.add('hidden');
+    }
+
+    // 批量添加标签
+    async function batchAddTags() {
+      const tagId = document.getElementById('batch-tag-select').value;
+      
+      if (!tagId) {
+        alert('请选择标签');
+        return;
+      }
+      
+      try {
+        const photoIds = Array.from(selectedPhotos);
+        await window.electronAPI.batchAddTags(photoIds, parseInt(tagId));
+        closeBatchAddTagModal();
+        clearSelection();
+        optimizedRenderPhotos();
+      } catch (error) {
+        console.error('Error adding tags in batch:', error);
+      }
+    }
+
+    // 批量收藏
+    async function batchToggleFavorite() {
+      try {
+        const photoIds = Array.from(selectedPhotos);
+        await window.electronAPI.batchToggleFavorite(photoIds);
+        clearSelection();
+        optimizedRenderPhotos();
+      } catch (error) {
+        console.error('Error toggling favorites in batch:', error);
+      }
+    }
+
+    // 批量隐藏
+    async function batchToggleHidden() {
+      try {
+        const photoIds = Array.from(selectedPhotos);
+        await window.electronAPI.batchToggleHidden(photoIds);
+        clearSelection();
+        optimizedRenderPhotos();
+      } catch (error) {
+        console.error('Error toggling hidden in batch:', error);
+      }
+    }
+
+    // 清除选择
+    function clearSelection() {
+      selectedPhotos.clear();
+      document.getElementById('batch-toolbar').classList.add('hidden');
+      document.getElementById('selection-info').textContent = '';
+    }
+
+    // 恢复隐藏照片
+    async function restoreHiddenPhoto(photoId) {
+      try {
+        await window.electronAPI.restoreHiddenPhoto(photoId);
+        renderHiddenPhotos();
+      } catch (error) {
+        console.error('Error restoring hidden photo:', error);
+      }
+    }
+
+    // 恢复所有隐藏照片
+    async function restoreAllHidden() {
+      if (confirm('确定要恢复所有隐藏的照片吗？')) {
+        try {
+          const hiddenPhotos = await window.electronAPI.getHiddenPhotos();
+          for (const photo of hiddenPhotos) {
+            await window.electronAPI.restoreHiddenPhoto(photo.id);
+          }
+          renderHiddenPhotos();
+        } catch (error) {
+          console.error('Error restoring all hidden photos:', error);
+        }
+      }
+    }
+
+    // 切换隐藏状态
+    async function toggleHidden(photoId) {
+      try {
+        const result = await window.electronAPI.toggleHidden(photoId);
+        const photo = photos.find(p => p.id === photoId);
+        if (photo) {
+          photo.is_hidden = result.is_hidden;
+          optimizedRenderPhotos();
+        }
+      } catch (error) {
+        console.error('Error toggling hidden:', error);
+      }
+    }
+
+    // 切换照片选择状态
+    function togglePhotoSelection(photoId, event) {
+      event.preventDefault();
+      
+      if (selectedPhotos.has(photoId)) {
+        selectedPhotos.delete(photoId);
+      } else {
+        selectedPhotos.add(photoId);
+      }
+      
+      // 更新选择状态
+      updateSelectionUI();
+      
+      // 如果只选择了一张照片，打开详情
+      if (selectedPhotos.size === 1) {
+        setTimeout(() => {
+          if (selectedPhotos.size === 1) {
+            openPhotoModal(photoId);
+            clearSelection();
+          }
+        }, 200);
+      }
+    }
+
+    // 更新选择UI
+    function updateSelectionUI() {
+      const count = selectedPhotos.size;
+      if (count > 0) {
+        document.getElementById('batch-toolbar').classList.remove('hidden');
+        document.getElementById('batch-selection-count').textContent = `已选择 ${count} 张照片`;
+        document.getElementById('selection-info').textContent = `已选择 ${count} 张照片`;
+      } else {
+        document.getElementById('batch-toolbar').classList.add('hidden');
+        document.getElementById('selection-info').textContent = '';
+      }
+      
+      // 重新渲染照片以显示选择状态
+      optimizedRenderPhotos();
+    }
+
+    // 存储照片
+    async function storePhoto(photoId, originalPath) {
+      try {
+        const result = await window.electronAPI.storePhoto(photoId, originalPath);
+        if (result.success) {
+          const photo = photos.find(p => p.id === photoId);
+          if (photo) {
+            photo.stored_path = result.storedPath;
+            openPhotoModal(photoId); // 刷新弹窗
+          }
+        }
+      } catch (error) {
+        console.error('Error storing photo:', error);
+      }
+    }
+
+    // 删除存储的照片
+    async function deleteStoredPhoto(photoId, storedPath) {
+      if (confirm('确定要删除存储的照片吗？')) {
+        try {
+          const result = await window.electronAPI.deleteStoredPhoto(photoId, storedPath);
+          if (result.success) {
+            const photo = photos.find(p => p.id === photoId);
+            if (photo) {
+              photo.stored_path = null;
+              openPhotoModal(photoId); // 刷新弹窗
+            }
+          }
+        } catch (error) {
+          console.error('Error deleting stored photo:', error);
+        }
+      }
+    }
+
+    // ==================== 配方管理功能 ====================
+
+    // 加载配方列表
+    async function loadRecipes() {
+      try {
+        recipes = await window.electronAPI.getAllRecipes();
+      } catch (error) {
+        console.error('Error loading recipes:', error);
+        recipes = [];
+      }
+    }
+
+    // 渲染配方列表
+    async function renderRecipes() {
+      await loadRecipes();
+      const container = document.getElementById('recipes-list');
+      
+      if (recipes.length === 0) {
+        container.innerHTML = `
+          <div class="col-span-full text-center py-12 text-gray-400">
+            <i class="fa fa-flask text-4xl mb-4"></i>
+            <p class="text-lg">暂无配方</p>
+            <p class="text-sm mt-2">点击"新建配方"创建您的第一个配方</p>
+          </div>
+        `;
+        return;
+      }
+      
+      container.innerHTML = recipes.map(recipe => `
+        <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden hover:shadow-md transition-shadow cursor-pointer" onclick="openRecipeDetail(${recipe.id})">
+          <div class="h-40 bg-gray-100 flex items-center justify-center overflow-hidden">
+            ${recipe.cover_thumbnail_path ? `
+              <img src="file://${recipe.cover_thumbnail_path}" class="w-full h-full object-cover" alt="${recipe.name}">
+            ` : recipe.cover_photo_path ? `
+              <img src="file://${recipe.cover_photo_path}" class="w-full h-full object-cover" alt="${recipe.name}">
+            ` : `
+              <i class="fa fa-flask text-4xl text-gray-300"></i>
+            `}
+          </div>
+          <div class="p-4">
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="font-semibold text-gray-800 truncate">${recipe.name}</h3>
+              ${recipe.is_favorite ? '<i class="fa fa-heart text-red-500 text-xs"></i>' : ''}
+            </div>
+            <p class="text-sm text-gray-500 line-clamp-2 mb-3">${recipe.description || '暂无描述'}</p>
+            <div class="flex items-center justify-between text-xs text-gray-400">
+              <span><i class="fa fa-image mr-1"></i>${recipe.photo_count || 0} 张照片</span>
+              ${recipe.film_mode ? `<span class="bg-blue-50 text-blue-600 px-2 py-1 rounded">${recipe.film_mode}</span>` : ''}
+            </div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    // 显示创建配方模态框
+    async function showCreateRecipeModal() {
+      document.getElementById('recipe-modal-title').textContent = '新建配方';
+      document.getElementById('recipe-id').value = '';
+      document.getElementById('recipe-name').value = '';
+      document.getElementById('recipe-description').value = '';
+      document.getElementById('recipe-film-mode').value = '';
+      document.getElementById('recipe-white-balance').value = '';
+      document.getElementById('recipe-dynamic-range').value = '';
+      document.getElementById('recipe-clarity').value = '';
+      document.getElementById('recipe-sharpness').value = '';
+      document.getElementById('recipe-saturation').value = '';
+      document.getElementById('recipe-contrast').value = '';
+      document.getElementById('recipe-shadow-tone').value = '';
+      document.getElementById('recipe-highlight-tone').value = '';
+      document.getElementById('recipe-noise-reduction').value = '';
+      document.getElementById('recipe-grain-effect').value = '';
+      document.getElementById('recipe-color-chrome').value = '';
+      
+      // 加载照片列表用于识别
+      await loadRecipeSourcePhotos();
+      
+      document.getElementById('recipe-modal').classList.remove('hidden');
+    }
+
+    // 加载可用于识别配方的照片列表
+    async function loadRecipeSourcePhotos() {
+      try {
+        const allPhotos = await window.electronAPI.getAllPhotos(100, 0);
+        const select = document.getElementById('recipe-source-photo');
+        select.innerHTML = '<option value="">-- 选择照片 --</option>' +
+          allPhotos.map(photo => `<option value="${photo.id}">${photo.file_name}</option>`).join('');
+      } catch (error) {
+        console.error('Error loading photos for recipe:', error);
+      }
+    }
+
+    // 从照片识别配方
+    async function recognizeRecipeFromPhoto() {
+      const photoId = document.getElementById('recipe-source-photo').value;
+      if (!photoId) {
+        alert('请先选择一张照片');
+        return;
+      }
+      
+      try {
+        const recipe = await window.electronAPI.recognizeRecipeFromPhoto(parseInt(photoId));
+        if (recipe) {
+          document.getElementById('recipe-film-mode').value = recipe.film_mode || '';
+          document.getElementById('recipe-white-balance').value = recipe.white_balance || '';
+          document.getElementById('recipe-dynamic-range').value = recipe.dynamic_range || '';
+          document.getElementById('recipe-clarity').value = recipe.clarity || '';
+          document.getElementById('recipe-sharpness').value = recipe.sharpness || '';
+          document.getElementById('recipe-saturation').value = recipe.saturation || '';
+          document.getElementById('recipe-contrast').value = recipe.contrast || '';
+          document.getElementById('recipe-shadow-tone').value = recipe.shadow_tone || '';
+          document.getElementById('recipe-highlight-tone').value = recipe.highlight_tone || '';
+          document.getElementById('recipe-noise-reduction').value = recipe.noise_reduction || '';
+          document.getElementById('recipe-grain-effect').value = recipe.grain_effect || '';
+        }
+      } catch (error) {
+        console.error('Error recognizing recipe:', error);
+        alert('识别失败，请重试');
+      }
+    }
+
+    // 关闭配方模态框
+    function closeRecipeModal() {
+      document.getElementById('recipe-modal').classList.add('hidden');
+    }
+
+    // 保存配方
+    async function saveRecipe() {
+      const name = document.getElementById('recipe-name').value.trim();
+      if (!name) {
+        alert('请输入配方名称');
+        return;
+      }
+      
+      const recipeId = document.getElementById('recipe-id').value;
+      const recipeData = {
+        name: name,
+        description: document.getElementById('recipe-description').value.trim(),
+        film_mode: document.getElementById('recipe-film-mode').value.trim() || null,
+        white_balance: document.getElementById('recipe-white-balance').value.trim() || null,
+        dynamic_range: document.getElementById('recipe-dynamic-range').value.trim() || null,
+        clarity: document.getElementById('recipe-clarity').value.trim() || null,
+        sharpness: document.getElementById('recipe-sharpness').value.trim() || null,
+        saturation: document.getElementById('recipe-saturation').value.trim() || null,
+        contrast: document.getElementById('recipe-contrast').value.trim() || null,
+        shadow_tone: document.getElementById('recipe-shadow-tone').value.trim() || null,
+        highlight_tone: document.getElementById('recipe-highlight-tone').value.trim() || null,
+        noise_reduction: document.getElementById('recipe-noise-reduction').value.trim() || null,
+        grain_effect: document.getElementById('recipe-grain-effect').value.trim() || null,
+        color_chrome_effect: document.getElementById('recipe-color-chrome').value.trim() || null
+      };
+      
+      try {
+        if (recipeId) {
+          await window.electronAPI.updateRecipe(parseInt(recipeId), recipeData);
+        } else {
+          await window.electronAPI.createRecipe(recipeData);
+        }
+        closeRecipeModal();
+        renderRecipes();
+      } catch (error) {
+        console.error('Error saving recipe:', error);
+        alert('保存失败，请重试');
+      }
+    }
+
+    // 打开配方详情
+    async function openRecipeDetail(recipeId) {
+      try {
+        currentRecipe = await window.electronAPI.getRecipeById(recipeId);
+        if (!currentRecipe) return;
+        
+        document.getElementById('recipes-view').classList.add('hidden');
+        document.getElementById('recipe-detail-view').classList.remove('hidden');
+        document.getElementById('recipe-detail-title').textContent = currentRecipe.name;
+        
+        // 渲染配方详情
+        const contentDiv = document.getElementById('recipe-detail-content');
+        contentDiv.innerHTML = `
+          <div class="bg-white rounded-xl p-6 shadow-sm border border-gray-200">
+            <div class="flex items-start space-x-6">
+              <div class="w-48 h-48 bg-gray-100 rounded-lg flex items-center justify-center overflow-hidden flex-shrink-0">
+                ${currentRecipe.cover_thumbnail_path ? `
+                  <img src="file://${currentRecipe.cover_thumbnail_path}" class="w-full h-full object-cover" alt="${currentRecipe.name}">
+                ` : currentRecipe.cover_photo_path ? `
+                  <img src="file://${currentRecipe.cover_photo_path}" class="w-full h-full object-cover" alt="${currentRecipe.name}">
+                ` : `
+                  <i class="fa fa-flask text-6xl text-gray-300"></i>
+                `}
+              </div>
+              <div class="flex-1">
+                <p class="text-gray-600 mb-4">${currentRecipe.description || '暂无描述'}</p>
+                <div class="grid grid-cols-2 gap-4 text-sm">
+                  ${currentRecipe.film_mode ? `
+                    <div class="bg-blue-50 p-3 rounded-lg">
+                      <span class="text-gray-500">胶片模拟</span>
+                      <p class="font-medium text-blue-600">${currentRecipe.film_mode}</p>
+                    </div>
+                  ` : ''}
+                  ${currentRecipe.white_balance ? `
+                    <div class="bg-gray-50 p-3 rounded-lg">
+                      <span class="text-gray-500">白平衡</span>
+                      <p class="font-medium">${currentRecipe.white_balance}</p>
+                    </div>
+                  ` : ''}
+                  ${currentRecipe.dynamic_range ? `
+                    <div class="bg-gray-50 p-3 rounded-lg">
+                      <span class="text-gray-500">动态范围</span>
+                      <p class="font-medium">${currentRecipe.dynamic_range}</p>
+                    </div>
+                  ` : ''}
+                  ${currentRecipe.clarity ? `
+                    <div class="bg-gray-50 p-3 rounded-lg">
+                      <span class="text-gray-500">清晰度</span>
+                      <p class="font-medium">${currentRecipe.clarity}</p>
+                    </div>
+                  ` : ''}
+                  ${currentRecipe.sharpness ? `
+                    <div class="bg-gray-50 p-3 rounded-lg">
+                      <span class="text-gray-500">锐度</span>
+                      <p class="font-medium">${currentRecipe.sharpness}</p>
+                    </div>
+                  ` : ''}
+                  ${currentRecipe.saturation ? `
+                    <div class="bg-gray-50 p-3 rounded-lg">
+                      <span class="text-gray-500">饱和度</span>
+                      <p class="font-medium">${currentRecipe.saturation}</p>
+                    </div>
+                  ` : ''}
+                  ${currentRecipe.contrast ? `
+                    <div class="bg-gray-50 p-3 rounded-lg">
+                      <span class="text-gray-500">对比度</span>
+                      <p class="font-medium">${currentRecipe.contrast}</p>
+                    </div>
+                  ` : ''}
+                  ${currentRecipe.shadow_tone ? `
+                    <div class="bg-gray-50 p-3 rounded-lg">
+                      <span class="text-gray-500">阴影色调</span>
+                      <p class="font-medium">${currentRecipe.shadow_tone}</p>
+                    </div>
+                  ` : ''}
+                  ${currentRecipe.highlight_tone ? `
+                    <div class="bg-gray-50 p-3 rounded-lg">
+                      <span class="text-gray-500">高光色调</span>
+                      <p class="font-medium">${currentRecipe.highlight_tone}</p>
+                    </div>
+                  ` : ''}
+                  ${currentRecipe.noise_reduction ? `
+                    <div class="bg-gray-50 p-3 rounded-lg">
+                      <span class="text-gray-500">降噪</span>
+                      <p class="font-medium">${currentRecipe.noise_reduction}</p>
+                    </div>
+                  ` : ''}
+                  ${currentRecipe.grain_effect ? `
+                    <div class="bg-gray-50 p-3 rounded-lg">
+                      <span class="text-gray-500">颗粒效果</span>
+                      <p class="font-medium">${currentRecipe.grain_effect}</p>
+                    </div>
+                  ` : ''}
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+        
+        // 加载配方关联的照片
+        await renderRecipePhotos(recipeId);
+      } catch (error) {
+        console.error('Error opening recipe detail:', error);
+      }
+    }
+
+    // 渲染配方关联的照片
+    async function renderRecipePhotos(recipeId) {
+      try {
+        const recipePhotos = await window.electronAPI.getPhotosByRecipe(recipeId);
+        const container = document.getElementById('recipe-photos');
+        
+        if (recipePhotos.length === 0) {
+          container.innerHTML = `
+            <div class="col-span-full text-center py-8 text-gray-400">
+              <p>暂无关联照片</p>
+              <p class="text-sm mt-2">在照片列表中选择照片并添加到配方</p>
+            </div>
+          `;
+          return;
+        }
+        
+        container.innerHTML = recipePhotos.map(photo => `
+          <div class="photo-card bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden cursor-pointer relative group"
+               onclick="openPhotoModal(${photo.id})">
+            <div class="aspect-square bg-gray-100 overflow-hidden">
+              <img src="${photo.thumbnail_path ? 'file://' + photo.thumbnail_path : 'file://' + photo.file_path}" 
+                   class="w-full h-full object-cover" 
+                   alt="${photo.file_name}"
+                   onerror="this.src='https://via.placeholder.com/300x300?text=No+Preview'">
+            </div>
+            <div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity">
+              <button onclick="event.stopPropagation(); removePhotoFromRecipe(${photo.id})" 
+                      class="w-8 h-8 bg-red-500 text-white rounded-full flex items-center justify-center hover:bg-red-600 shadow-lg"
+                      title="从配方移除">
+                <i class="fa fa-times text-xs"></i>
+              </button>
+            </div>
+            <div class="p-2">
+              <p class="text-xs text-gray-600 truncate">${photo.file_name}</p>
+              ${photo.film_mode ? `<span class="text-xs text-blue-600">${photo.film_mode}</span>` : ''}
+            </div>
+          </div>
+        `).join('');
+      } catch (error) {
+        console.error('Error rendering recipe photos:', error);
+      }
+    }
+
+    // 返回配方列表
+    function backToRecipes() {
+      currentRecipe = null;
+      document.getElementById('recipe-detail-view').classList.add('hidden');
+      document.getElementById('recipes-view').classList.remove('hidden');
+      renderRecipes();
+    }
+
+    // 编辑当前配方
+    async function editCurrentRecipe() {
+      if (!currentRecipe) return;
+      
+      document.getElementById('recipe-modal-title').textContent = '编辑配方';
+      document.getElementById('recipe-id').value = currentRecipe.id;
+      document.getElementById('recipe-name').value = currentRecipe.name;
+      document.getElementById('recipe-description').value = currentRecipe.description || '';
+      document.getElementById('recipe-film-mode').value = currentRecipe.film_mode || '';
+      document.getElementById('recipe-white-balance').value = currentRecipe.white_balance || '';
+      document.getElementById('recipe-dynamic-range').value = currentRecipe.dynamic_range || '';
+      document.getElementById('recipe-clarity').value = currentRecipe.clarity || '';
+      document.getElementById('recipe-sharpness').value = currentRecipe.sharpness || '';
+      document.getElementById('recipe-saturation').value = currentRecipe.saturation || '';
+      document.getElementById('recipe-contrast').value = currentRecipe.contrast || '';
+      document.getElementById('recipe-shadow-tone').value = currentRecipe.shadow_tone || '';
+      document.getElementById('recipe-highlight-tone').value = currentRecipe.highlight_tone || '';
+      document.getElementById('recipe-noise-reduction').value = currentRecipe.noise_reduction || '';
+      document.getElementById('recipe-grain-effect').value = currentRecipe.grain_effect || '';
+      document.getElementById('recipe-color-chrome').value = currentRecipe.color_chrome_effect || '';
+      
+      await loadRecipeSourcePhotos();
+      document.getElementById('recipe-modal').classList.remove('hidden');
+    }
+
+    // 删除当前配方
+    async function deleteCurrentRecipe() {
+      if (!currentRecipe) return;
+      
+      if (confirm(`确定要删除配方 "${currentRecipe.name}" 吗？`)) {
+        try {
+          await window.electronAPI.deleteRecipe(currentRecipe.id);
+          backToRecipes();
+        } catch (error) {
+          console.error('Error deleting recipe:', error);
+          alert('删除失败，请重试');
+        }
+      }
+    }
+
+    // 从配方移除照片
+    async function removePhotoFromRecipe(photoId) {
+      if (!currentRecipe) return;
+      
+      try {
+        await window.electronAPI.removePhotoFromRecipe(photoId, currentRecipe.id);
+        await renderRecipePhotos(currentRecipe.id);
+        // 更新当前配方信息
+        currentRecipe = await window.electronAPI.getRecipeById(currentRecipe.id);
+      } catch (error) {
+        console.error('Error removing photo from recipe:', error);
+      }
+    }
+
+    // 显示选择配方模态框（用于给照片添加配方）
+    async function showSelectRecipeModal() {
+      await loadRecipes();
+      const select = document.getElementById('select-recipe-id');
+      select.innerHTML = '<option value="">-- 选择配方 --</option>' +
+        recipes.map(recipe => `<option value="${recipe.id}">${recipe.name}</option>`).join('');
+      document.getElementById('select-recipe-modal').classList.remove('hidden');
+    }
+
+    // 关闭选择配方模态框
+    function closeSelectRecipeModal() {
+      document.getElementById('select-recipe-modal').classList.add('hidden');
+    }
+
+    // 添加照片到配方
+    async function addPhotoToRecipe() {
+      const recipeId = document.getElementById('select-recipe-id').value;
+      if (!recipeId) {
+        alert('请选择一个配方');
+        return;
+      }
+      
+      const photoIds = Array.from(selectedPhotos);
+      if (photoIds.length === 0) {
+        alert('请先选择照片');
+        return;
+      }
+      
+      try {
+        for (const photoId of photoIds) {
+          await window.electronAPI.addPhotoToRecipe(parseInt(photoId), parseInt(recipeId));
+        }
+        closeSelectRecipeModal();
+        clearSelection();
+        alert('添加成功');
+      } catch (error) {
+        console.error('Error adding photos to recipe:', error);
+        alert('添加失败，请重试');
+      }
+    }
+
+    // ==================== 设置功能 ====================
+
+    // 显示设置模态框
+    function showSettingsModal() {
+      document.getElementById('settings-modal').classList.remove('hidden');
+    }
+
+    // 关闭设置模态框
+    function closeSettingsModal() {
+      document.getElementById('settings-modal').classList.add('hidden');
+    }
+
+    // 选择存储路径
+    async function selectStoragePath() {
+      try {
+        const result = await window.electronAPI.selectStoragePath();
+        if (result.success) {
+          document.getElementById('current-storage-path').textContent = result.path;
+        }
+      } catch (error) {
+        console.error('Error selecting storage path:', error);
+      }
+    }
+
+    // 清除缩略图缓存
+    async function clearThumbnailCache() {
+      if (confirm('确定要清除缩略图缓存吗？')) {
+        try {
+          await window.electronAPI.clearThumbnailCache();
+          alert('缓存已清除');
+        } catch (error) {
+          console.error('Error clearing cache:', error);
+          alert('清除失败');
+        }
+      }
+    }
+      </script>
+    </body>
+    </html>
